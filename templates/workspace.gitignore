@@ -1,0 +1,10 @@
+__pycache__/
+.venv/
+bin/
+obj/
+.gradle/
+local.properties
+*.1CD
+.idea/
+vendor/
+.vs/
