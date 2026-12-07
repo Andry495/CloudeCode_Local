@@ -217,10 +217,13 @@ def resolve(target: str, route: dict | None = None) -> dict:
     secrets = load_secrets()
     label = LABELS.get(target, target)
     if target == "local":
+        from cloudecode import keys
+
         return {
             "id": target, "label": label, "kind": "anthropic", "channel": "local",
             "upstream": str(route.get("upstream") or local_url()).rstrip("/"),
             "model": str(route.get("model") or "cloudecode"), "adapt": True, "headers": {},
+            "api_key": keys.load().get("model_key", ""),  # ключ шлюза → llama-server
         }
     if target == "orchestrator":
         return {

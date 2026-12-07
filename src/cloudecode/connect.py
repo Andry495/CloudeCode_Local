@@ -241,6 +241,9 @@ def _write_mcp(enabled: bool = True) -> None:
 
 
 def activate(target: str) -> str:
+    from cloudecode import keys
+
+    client_key = keys.ensure()["gateway_key"]  # Claude -> шлюз, создаётся и подставляется сам
     cfg = load_config()
     gateway = gateway_endpoint()
     notes: list[str] = []
@@ -258,7 +261,7 @@ def activate(target: str) -> str:
         stop_server()
         notes.append(start_bridge())
         _save_connection("orchestrator", upstream=upstream, model=model, adapt=False, api_key="")
-        env = claude_env(gateway, model, "local")
+        env = claude_env(gateway, model, client_key)
         _check_values(env)
         _write_settings(env)
         _write_bat(env)
@@ -283,7 +286,7 @@ def activate(target: str) -> str:
             model = "cloudecode"
             stop_bridge()
         _save_connection(target, upstream=upstream, model=model, adapt=False, api_key="")
-        env = claude_env(gateway, model, "local")
+        env = claude_env(gateway, model, client_key)
         _check_values(env)
         _write_settings(env)
         _write_bat(env)
@@ -301,7 +304,7 @@ def activate(target: str) -> str:
         upstream = model_endpoint()
         model = "cloudecode"
         _save_connection("local", upstream=upstream, model=model, adapt=True, api_key="")
-        env = claude_env(gateway, model, "local")
+        env = claude_env(gateway, model, client_key)
         _check_values(env)
         _write_settings(env)
         _write_bat(env)
@@ -322,7 +325,7 @@ def activate(target: str) -> str:
     api_key = _network_key()
     notes.append(_probe_network(upstream, api_key))
     _save_connection("network", upstream=upstream, model=model, adapt=False, api_key=api_key)
-    env = claude_env(gateway, model, "local")
+    env = claude_env(gateway, model, client_key)
     _check_values(env)
     _write_settings(env)
     _write_bat(env)

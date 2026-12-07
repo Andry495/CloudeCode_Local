@@ -31,6 +31,7 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 - **Метрики** — счётчики шлюза.
 - Канал DeepSeek, Алисы и ГигаЧата выбирается сам: есть API-ключ — идёт API, нет — окно браузера через оркестратор. Принудительно: список «канал» на карточке.
 - Ключи пишутся в `config\secrets.local.json` (образец — `config\secrets.example.json`): `deepseek_api_key` (`sk-...`), `alice_api_key` и `alice_folder_id`, `gigachat_auth_key`, `neyronet_api_key`. Страница показывает только «задан / не задан». Настройки каналов — `config\gateway.json` (образец `config\gateway.example.json`).
+- Служебные ключи создаются и подставляются сами (`config\keys.local.json`): `gateway_key` — Claude → шлюз (`ANTHROPIC_AUTH_TOKEN`), `model_key` — шлюз → локальная модель (`LLAMA_API_KEY`). Вводить их не нужно. Посмотреть (в маске): `CloudeCode.bat keys`, перевыпустить: `CloudeCode.bat keys --rotate`, затем снова `START.bat`.
 - Окно браузера рассчитано на короткий запуск Claude (пункты 3–6 в `START.bat`), для API-каналов подходит обычный запуск с инструментами.
 
 Окна сервисов: `scripts\serve-gateway.bat`, `scripts\serve-model.bat`. `STOP.bat` гасит модель, шлюз и bridge.

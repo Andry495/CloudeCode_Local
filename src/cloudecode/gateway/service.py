@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import collections
+import hmac
 import json
 import re
 import sys
@@ -725,9 +726,32 @@ class Gateway(BaseHTTPRequestHandler):
     backend = None
     bind_error = ""
 
+    client_key = ""
+
+    def _guard(self, path):
+        """Ключ Claude → шлюз. Страница и служебные пути шлюза работают без него."""
+        if not self.client_key:
+            return True
+        if path in ("/", "/index.html", "/health", "/api/hello") or path.startswith("/gateway/"):
+            return True
+        given = ""
+        header = self.headers.get("Authorization") or ""
+        if header.lower().startswith("bearer "):
+            given = header[7:].strip()
+        given = given or (self.headers.get("x-api-key") or "").strip()
+        if given and hmac.compare_digest(given.encode("utf-8"), self.client_key.encode("utf-8")):
+            return True
+        bump("errors")
+        self._anthropic_error(401, "authentication_error", "Неверный ключ шлюза. Запустите Claude через START.bat: ключ подставляется сам.")
+        return False
+
     def _bind(self):
         """Читает маршрут и выбирает бэкенд для этого запроса."""
         refresh_route()
+        if Gateway.route_file:
+            from cloudecode import keys
+
+            Gateway.client_key = keys.load().get("gateway_key", "")
         route = load_route(Gateway.route_file) if Gateway.route_file else {}
         self.backend = None
         self.bind_error = ""
@@ -755,6 +779,8 @@ class Gateway(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         self._bind()
+        if not self._guard(self.path.split("?", 1)[0]):
+            return
         if self.path.split("?", 1)[0] == "/api/hello":
             self.send_response(200)
             self.send_header("Content-Length", "0")
@@ -765,6 +791,8 @@ class Gateway(BaseHTTPRequestHandler):
     def do_GET(self):
         self._bind()
         path = self.path.split("?", 1)[0]
+        if not self._guard(path):
+            return
         if path in ("/", "/index.html"):
             page_path = str(Path(__file__).with_name("index.html"))
             page = open(page_path, "r", encoding="utf-8").read()
@@ -776,6 +804,7 @@ class Gateway(BaseHTTPRequestHandler):
             data["label"] = backends.LABELS.get(self.target, self.target)
             data["channel"] = getattr(Gateway, "channel", "")
             data["error"] = self.bind_error
+            data["auth"] = bool(self.client_key)
             self._send(200, "application/json", json.dumps(data, ensure_ascii=False).encode("utf-8"))
             return
         if path == "/gateway/backends":
@@ -823,6 +852,8 @@ class Gateway(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or "0")
         raw = self.rfile.read(length) if length else b""
         path = self.path.split("?", 1)[0]
+        if not self._guard(path):
+            return
         if path.startswith("/gateway/"):
             self._gateway_post(path, raw)
             return
@@ -1124,10 +1155,10 @@ class Gateway(BaseHTTPRequestHandler):
 
     def _upstream_headers(self):
         headers = {"Content-Type": self.headers.get("Content-Type") or "application/json"}
-        for name in ("Authorization", "x-api-key", "anthropic-version"):
-            value = self.headers.get(name)
-            if value:
-                headers[name] = value
+        # ключ Claude → шлюз дальше не уходит: нейросеть получает только свой ключ
+        value = self.headers.get("anthropic-version")
+        if value:
+            headers["anthropic-version"] = value
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
             headers["x-api-key"] = self.api_key
@@ -1290,6 +1321,10 @@ def main(argv: list[str] | None = None):
         apply_portable_env()
     except Exception:  # noqa: BLE001 - шлюз должен подняться и без окружения
         pass
+    if route_file:
+        from cloudecode import keys
+
+        Gateway.client_key = keys.ensure()["gateway_key"]
     Gateway.route_file = route_file
     Gateway.upstream = upstream
     Gateway.alias = alias

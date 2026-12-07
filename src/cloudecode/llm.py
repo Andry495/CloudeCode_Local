@@ -9,9 +9,11 @@ from cloudecode.connect import gateway_endpoint, load_connection
 
 
 def _active() -> tuple[str, str, str]:
-    """CLI всегда ходит в шлюз; ключ сети кладёт сам шлюз из connection.json."""
+    """CLI всегда ходит в шлюз со служебным ключом шлюза; ключи нейросетей подставляет сам шлюз."""
+    from cloudecode.keys import gateway_key
+
     conn = load_connection()
-    return gateway_endpoint(), conn["model"], ""
+    return gateway_endpoint(), conn["model"], gateway_key()
 
 
 def _payload(messages: list[dict], max_tokens: int, temperature: float | None, stream: bool, model: str) -> bytes:

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from cloudecode.config import load_config
 from cloudecode.hardware import can_load_model, inference_profile
+from cloudecode.keys import model_key
 from cloudecode.model_select import choose_model
 from cloudecode.paths import apply_portable_env, root
 
@@ -166,6 +167,7 @@ def _args(
 def _spawn(args: list[str], exe: Path) -> subprocess.Popen:
     env = os.environ.copy()
     env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
+    env["LLAMA_API_KEY"] = model_key()  # ключ шлюза → модель; в командной строке его не видно
     startup = subprocess.STARTUPINFO()
     startup.lpTitle = "CloudeCode model"
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -219,7 +221,8 @@ def start_server(force: bool = False) -> str:
     profile = inference_profile(cfg, int(choice.entry.get("params_b", 3)))
     if healthy():
         current = running_context()
-        if current is not None and current >= profile.context and _load_state().get("console"):
+        state = _load_state()
+        if current is not None and current >= profile.context and state.get("console") and state.get("keyed"):
             _publish_claude_context(profile.context)
             return "Сервер модели уже отвечает на 127.0.0.1. Журнал в окне CloudeCode model."
         stop_server()
@@ -254,6 +257,7 @@ def start_server(force: bool = False) -> str:
                         "threads": profile.threads,
                         "model": str(model),
                         "console": True,
+                        "keyed": True,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -302,6 +306,7 @@ def run_foreground(force: bool = False) -> int:
     args = _args(exe, model, profile, host, port, optional=True, gpu_layers=choice.gpu_layers, entry=choice.entry)
     env = os.environ.copy()
     env["PATH"] = str(exe.parent) + os.pathsep + env.get("PATH", "")
+    env["LLAMA_API_KEY"] = model_key()
     state_path().parent.mkdir(parents=True, exist_ok=True)
     state_path().write_text(
         json.dumps(
@@ -312,6 +317,7 @@ def run_foreground(force: bool = False) -> int:
                 "threads": profile.threads,
                 "model": str(model),
                 "console": True,
+                "keyed": True,
                 "foreground": True,
             },
             ensure_ascii=False,

@@ -91,12 +91,32 @@ flowchart TD
 | ГигаЧат | `https://api.giga.chat/v1/chat/completions` | OAuth `https://ngw.devices.sberbank.ru:9443/api/v2/oauth`, токен 25 мин | `GigaChat` |
 | NeyroNet | `config/cloudecode.json` → `network.base_url` | `Bearer nnk_...` | `network.model` |
 
+## Служебные ключи (создаются и подставляются сами)
+
+```mermaid
+flowchart LR
+    K["config/keys.local.json<br/>(создаётся при первом запуске)"] -->|gateway_key| E["START.bat → connect:<br/>ANTHROPIC_AUTH_TOKEN"]
+    E --> C["Claude Code"]
+    C -->|"Authorization: Bearer ccg_..."| G["Шлюз"]
+    K -->|model_key| S["serve: LLAMA_API_KEY"]
+    S --> L["llama-server"]
+    G -->|"Authorization: Bearer ccm_..."| L
+```
+
+| Ключ | Кто выдаёт | Куда подставляется | Кто проверяет |
+|------|-----------|--------------------|---------------|
+| `gateway_key` (`ccg_...`) | `cloudecode.keys` | `ANTHROPIC_AUTH_TOKEN` в `claude-env.bat` и настройках Claude, CLI `run` | шлюз (401 при неверном) |
+| `model_key` (`ccm_...`) | `cloudecode.keys` | переменная окружения `LLAMA_API_KEY` при запуске модели; заголовки шлюза к модели | `llama-server` |
+
+Ключ Claude дальше шлюза не уходит: нейросеть получает только свой ключ. Страница шлюза и пути `/gateway/*`, `/health` открыты для локального браузера (порт слушает только `127.0.0.1`, изменяющие запросы проверяют `Origin`). Перевыпуск: `CloudeCode.bat keys --rotate` (останавливает модель, шлюз и оркестратор; новые ключи подхватит следующий `START.bat`). Ключи внешних провайдеров (DeepSeek, Алиса, ГигаЧат, NeyroNet) вводятся вручную и лежат в `config/secrets.local.json`.
+
 ## Файлы состояния
 
 | Файл | Что хранит | В репозитории |
 |------|-----------|---------------|
 | `cache/run/connection.json` | активный бэкенд (target) | нет |
-| `config/secrets.local.json` | ключи; образец `config/secrets.example.json` | нет |
+| `config/keys.local.json` | служебные ключи Claude → шлюз и шлюз → модель (создаются сами) | нет |
+| `config/secrets.local.json` | ключи внешних сервисов; образец `config/secrets.example.json` | нет |
 | `config/gateway.json` | канал по провайдерам, протокол сети; образец `config/gateway.example.json` | нет |
 | `config/cloudecode.json` | порты, контекст, адрес сети | да |
 | `models/model.json` | описание штатной модели | да |

@@ -381,6 +381,8 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--force", action="store_true")
     serve.add_argument("--foreground", action="store_true", help="llama в этом окне (serve-model.bat)")
     sub.add_parser("serve-gateway", help="только Anthropic-шлюз")
+    keys_cmd = sub.add_parser("keys", help="служебные ключи: Claude → шлюз и шлюз → локальная модель")
+    keys_cmd.add_argument("--rotate", action="store_true", help="создать новые ключи и перезапустить сервисы")
     sub.add_parser("stop", help="выгрузить модель, шлюз и оркестратор")
 
     diagram = sub.add_parser("diagram", help="нарисовать схему из текстового файла")
@@ -463,6 +465,23 @@ def main(argv: list[str] | None = None) -> int:
                 "cloudecode",
             ]
         )
+    if args.command == "keys":
+        from cloudecode import keys as key_store
+        from cloudecode.bridge import stop_bridge
+        from cloudecode.gateway import stop_gateway
+
+        if args.rotate:
+            print(stop_server())
+            print(stop_gateway())
+            print(stop_bridge())
+            current = key_store.ensure(rotate=True)
+            print("Ключи созданы заново. Запустите START.bat: Claude получит новый ключ сам.")
+        else:
+            current = key_store.ensure()
+        print(f"Claude → шлюз:   {key_store.mask(current['gateway_key'])}")
+        print(f"шлюз → модель:   {key_store.mask(current['model_key'])}")
+        print(f"файл: {key_store.path()}")
+        return 0
     if args.command == "stop":
         from cloudecode.bridge import stop_bridge
         from cloudecode.gateway import stop_gateway

@@ -2,6 +2,7 @@ import json
 import sys
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -146,6 +147,91 @@ class ResolveTests(unittest.TestCase):
     def test_secret_names_are_whitelisted(self):
         with self.assertRaises(ValueError):
             backends.save_secret("github_token", "x")
+
+
+class KeysTests(unittest.TestCase):
+    def test_generate_reuse_rotate(self):
+        import tempfile
+
+        from cloudecode import keys
+
+        with tempfile.TemporaryDirectory() as folder:
+            original = keys.path
+            keys.path = lambda: Path(folder) / "keys.json"
+            keys._CACHE.update(mtime=None, data={})
+            try:
+                first = keys.ensure()
+                self.assertTrue(first["gateway_key"].startswith("ccg_"))
+                self.assertTrue(first["model_key"].startswith("ccm_"))
+                self.assertNotEqual(first["gateway_key"], first["model_key"])
+                self.assertEqual(keys.ensure(), first)
+                self.assertEqual(keys.load()["model_key"], first["model_key"])
+                self.assertNotEqual(keys.ensure(rotate=True), first)
+            finally:
+                keys.path = original
+                keys._CACHE.update(mtime=None, data={})
+
+
+class FakeAnthropic(BaseHTTPRequestHandler):
+    seen = []
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        FakeAnthropic.seen.append(dict(self.headers))
+        data = json.dumps({"type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}], "usage": {}}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class GatewayAuthTests(unittest.TestCase):
+    def test_client_key_checked_and_model_key_substituted(self):
+        fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeAnthropic)
+        gate = ThreadingHTTPServer(("127.0.0.1", 0), service.Gateway)
+        for server in (fake, gate):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        original = backends.resolve
+        backends.resolve = lambda target, route=None: {
+            "id": "local", "label": "Локальная", "kind": "anthropic", "channel": "local",
+            "upstream": f"http://127.0.0.1:{fake.server_port}", "model": "cloudecode", "adapt": True,
+            "headers": {}, "api_key": "ccm_model-secret",
+        }
+        service.Gateway.route_file = ""
+        service.Gateway.client_key = "ccg_client-secret"
+        FakeAnthropic.seen.clear()
+        body = json.dumps({"model": "x", "max_tokens": 5, "messages": [{"role": "user", "content": "hi"}]}).encode()
+
+        def call(key):
+            headers = {"Content-Type": "application/json"}
+            if key:
+                headers["Authorization"] = "Bearer " + key
+            request = urllib.request.Request(f"http://127.0.0.1:{gate.server_port}/v1/messages", data=body, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(request, timeout=20) as response:
+                    return response.status
+            except urllib.error.HTTPError as error:
+                return error.code
+
+        try:
+            self.assertEqual(call(None), 401)
+            self.assertEqual(call("ccg_wrong"), 401)
+            self.assertEqual(FakeAnthropic.seen, [])
+            self.assertEqual(call("ccg_client-secret"), 200)
+            sent = {name.lower(): value for name, value in FakeAnthropic.seen[0].items()}
+            self.assertEqual(sent["authorization"], "Bearer ccm_model-secret")
+            self.assertNotIn("ccg_client-secret", json.dumps(sent))
+            with urllib.request.urlopen(f"http://127.0.0.1:{gate.server_port}/gateway/status", timeout=10) as response:
+                self.assertEqual(response.status, 200)
+        finally:
+            service.Gateway.client_key = ""
+            backends.resolve = original
+            fake.shutdown()
+            gate.shutdown()
 
 
 class FakeOpenAI(BaseHTTPRequestHandler):
