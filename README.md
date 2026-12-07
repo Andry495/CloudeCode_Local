@@ -79,12 +79,16 @@ CloudeCode.bat check --workspace work\проект
 CloudeCode.bat diagram examples\scheme.txt
 CloudeCode.bat mcp list
 CloudeCode.bat mcp config
+CloudeCode.bat connect 4
 CloudeCode.bat serve-gateway
+CloudeCode.bat keys
+CloudeCode.bat keys --rotate
+CloudeCode.bat stop
 scripts\serve-model.bat
 STOP.bat
 ```
 
-`STOP.bat` выгружает модель и шлюз. Его стоит вызвать перед тяжёлым сеансом SolidWorks, если свободной памяти мало. `doctor` показывает, какие тяжёлые программы уже запущены. Самопроверка шлюза: `runtime\python\python.exe -m cloudecode.gateway --check`.
+`connect` принимает номер из меню `START.bat` (1 локальная, 2 сеть, 3 оркестратор, 4 DeepSeek, 5 Алиса, 6 ГигаЧат). `STOP.bat` выгружает модель, шлюз и оркестратор. Его стоит вызвать перед тяжёлым сеансом SolidWorks, если свободной памяти мало. `doctor` показывает, какие тяжёлые программы уже запущены. Самопроверка шлюза: `runtime\python\python.exe -m cloudecode.gateway --check`.
 
 Готовый проект появляется в `work\`. Папку самого CloudeCode цикл не изменяет: рабочий каталог внутри установки может быть только в `work\`.
 
@@ -130,7 +134,7 @@ CloudeCode.bat analyze --snapshot data\inventory\host.json
 
 ## GitHub и GitLab
 
-Токены записываются в `config\secrets.local.json`:
+Токены записываются в `config\secrets.local.json` (образец — `config\secrets.example.json`, там же поля ключей нейросетей):
 
 ```json
 {
@@ -139,6 +143,8 @@ CloudeCode.bat analyze --snapshot data\inventory\host.json
   "gitlab_url": "https://gitlab.com"
 }
 ```
+
+Файл не попадает в репозиторий (`.gitignore`).
 
 Без флага `--push` выпуск остаётся локальным, а карточка для повтора лежит в `data\outbox`. Когда появятся сеть, `origin` и токен:
 
