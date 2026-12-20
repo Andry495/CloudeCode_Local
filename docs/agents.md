@@ -1,14 +1,16 @@
 # Агенты
 
-Все три варианта работают с **этой же папкой** как с репозиторием. API агента — только LiteLLM на `http://127.0.0.1:8080`. Браузерный шлюз, когда появится, будет upstream LiteLLM, не адресом агента.
+Все три варианта работают с **этой же папкой** как с репозиторием. Claude и Cline ходят только в LiteLLM на `http://127.0.0.1:8080`. Браузерный шлюз, когда появится, будет upstream LiteLLM, не адресом агента.
 
 | Агент | Как запустить | Куда ходит API | Правила |
 |---|---|---|---|
 | **Claude Code** | `Start-CloudCode.bat` | Anthropic → `http://127.0.0.1:8080` | `CLAUDE.md`, `.claude/settings.json`, ECC в `claude-home` |
 | **Cline CLI** | `Start-Cline.bat` | OpenAI Compatible → `http://127.0.0.1:8080/v1` | `AGENTS.md`, `.cline/rules/`, workflow `continue-cloudcode` |
-| **Cursor / Grok** | Открыть папку как workspace | Тот же LiteLLM, если агент направлен на шлюз | `AGENTS.md`, `CLAUDE.md`, журнал |
+| **Cursor / Grok** | Открыть папку как workspace | Сейчас свои модели. На LiteLLM можно направить отдельно, см. [cursor.md](cursor.md) | `AGENTS.md`, `CLAUDE.md`, журнал |
 
 Cline = **терминальный CLI**, не расширение VS Code. VS Code в набор не кладётся.
+
+Окно Cursor может показать локальную модель отдельным пунктом. Его запросы идут с серверов Cursor, поэтому localhost им недоступен и нужен публичный HTTPS-адрес LiteLLM. Терминальный `grok` может ходить на `http://127.0.0.1:8080/v1` без публикации шлюза. Сейчас ни один из этих путей не включён.
 
 ## Самоулучшение набора
 

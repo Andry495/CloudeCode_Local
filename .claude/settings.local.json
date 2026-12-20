@@ -1,0 +1,21 @@
+{
+  "enabledMcpjsonServers": [
+    "filesystem"
+  ],
+  "disabledMcpjsonServers": [
+    "memory",
+    "sequential-thinking",
+    "context7",
+    "playwright"
+  ],
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Edit",
+      "Write",
+      "Glob",
+      "Grep"
+    ]
+  }
+}

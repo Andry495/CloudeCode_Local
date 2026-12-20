@@ -1,0 +1,25 @@
+{
+    "env":  {
+                "API_TIMEOUT_MS":  "1800000",
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":  "1",
+                "CLAUDE_CODE_MAX_RETRIES":  "2",
+                "BUN_CONFIG_HTTP_IDLE_TIMEOUT":  "0",
+                "ECC_SESSION_START_CONTEXT":  "off",
+                "GATEGUARD_BASH_ROUTINE_DISABLED":  "1",
+                "CLAUDE_STREAM_IDLE_TIMEOUT_MS":  "1800000",
+                "API_FORCE_IDLE_TIMEOUT":  "0",
+                "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS":  "1800000",
+                "ANTHROPIC_MODEL":  "qwen3.6-35b-a3b-uncensored",
+                "ECC_HOOKS_ENABLED":  "false",
+                "CLAUDE_CODE_MAX_CONTEXT_TOKENS":  "32768",
+                "ANTHROPIC_API_KEY":  "",
+                "ANTHROPIC_AUTH_TOKEN":  "",
+                "ECC_MAX_INJECTED_INSTINCTS":  "0",
+                "ECC_HOOK_PROFILE":  "minimal",
+                "ECC_SESSION_START_MAX_CHARS":  "800",
+                "GATEGUARD_DISABLED":  "1",
+                "ANTHROPIC_BASE_URL":  "http://127.0.0.1:8080",
+                "CLAUDE_CODE_ATTRIBUTION_HEADER":  "0"
+            },
+    "memoryProfile":  "hybrid"
+}

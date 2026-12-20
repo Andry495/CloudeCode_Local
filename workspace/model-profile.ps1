@@ -118,6 +118,8 @@ function Get-ModelLaunchPlan {
                 $fit = Get-AgentContextFit -Root $Root -ServerContext $serverCtx -LeanHome $lean
             }
             $PlanBase.ClaudeContext = [int]$fit.ClaudeContext
+            $PlanBase | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue ([int]$fit.ClaudeDeclaredContext) -Force
+            $PlanBase | Add-Member -NotePropertyName CompactAtTokens -NotePropertyValue ([int]$fit.CompactAtTokens) -Force
             $PlanBase.BareClaude = [bool]$fit.BareClaude
             $PlanBase.SlimTools = [bool]$fit.SlimTools
             $PlanBase.ToolList = [string]$fit.ToolList

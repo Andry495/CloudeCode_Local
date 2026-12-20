@@ -11,7 +11,7 @@
                 "ENABLE_CLAUDEAI_MCP_SERVERS":  "false",
                 "ANTHROPIC_MODEL":  "qwen3.6-35b-a3b-uncensored",
                 "ECC_HOOKS_ENABLED":  "false",
-                "CLAUDE_CODE_MAX_CONTEXT_TOKENS":  "32768",
+                "CLAUDE_CODE_MAX_CONTEXT_TOKENS":  "43720",
                 "ANTHROPIC_API_KEY":  "",
                 "ANTHROPIC_AUTH_TOKEN": "",
                 "BUN_CONFIG_HTTP_IDLE_TIMEOUT":  "0",

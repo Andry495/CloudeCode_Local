@@ -40,12 +40,18 @@ if (Test-Path $keyFile) {
     } catch {}
 }
 $planPath = Join-Path $Root 'runtime\model-profile.json'
-$claudeCtx = 32768
+$serverCtx = 32768
+$claudeCtx = 0
 if (Test-Path $planPath) {
     try {
         $p = Get-Content $planPath -Raw | ConvertFrom-Json
-        if ($p.ClaudeContext) { $claudeCtx = [int]$p.ClaudeContext }
+        if ($p.Context) { $serverCtx = [int]$p.Context }
+        if ($p.ClaudeDeclaredContext) { $claudeCtx = [int]$p.ClaudeDeclaredContext }
     } catch {}
+}
+if ($claudeCtx -le $serverCtx) {
+    # Match Claude Code 2.1.x: compact at declared - 4096 - 13000. Keep 2048 under the server cap.
+    $claudeCtx = $serverCtx + 13000 - 2048
 }
 
 $leanHooks = @{}

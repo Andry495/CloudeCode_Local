@@ -67,6 +67,30 @@ function Get-AgentOverheadEstimate {
     return [int]($sysTokens + $toolTokens + $skillTokens + $hookTokens + $claudeMd + $mcpTokens + $runtime)
 }
 
+# Claude Code 2.1.x autocompact: threshold = declaredWindow - min(maxOutput, 20000) - 13000.
+# Declaring the real llama window on 32k makes compact fire near 16k and thrash.
+# Declare server + 13000 - safety so compact lands just under the real server window.
+function Get-ClaudeDeclaredContext {
+    param(
+        [int]$ServerContext,
+        [int]$SafetyMargin = 2048
+    )
+    if ($ServerContext -lt 8192) { $ServerContext = 8192 }
+    if ($SafetyMargin -lt 2048) { $SafetyMargin = 2048 }
+    return [int]($ServerContext + 13000 - $SafetyMargin)
+}
+
+function Get-ClaudeCompactThreshold {
+    param(
+        [int]$ServerContext,
+        [int]$MaxOutputTokens = 4096,
+        [int]$SafetyMargin = 2048
+    )
+    $declared = Get-ClaudeDeclaredContext -ServerContext $ServerContext -SafetyMargin $SafetyMargin
+    $outputReserve = [Math]::Min($MaxOutputTokens, 20000)
+    return [int]($declared - $outputReserve - 13000)
+}
+
 function Get-AgentContextFit {
     param(
         [string]$Root,

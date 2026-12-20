@@ -8,7 +8,7 @@
 
 ## Схема
 
-Claude, Cline и другие агенты ходят только в LiteLLM. Локальная модель, сетевой сервер и официальный API провайдера регистрируются в LiteLLM. Браузерный чат без API ключа LiteLLM напрямую не вызывает: его подключает отдельный OpenAI-совместимый шлюз, а агент этот шлюз не видит.
+Claude и Cline ходят только в LiteLLM. Cursor можно направить туда же отдельной моделью: окну нужен публичный адрес шлюза, терминальному `grok` достаточно localhost. Сейчас это не включено, см. [docs/cursor.md](docs/cursor.md). Локальная модель, сетевой сервер и официальный API провайдера регистрируются в LiteLLM. Браузерный чат без API ключа LiteLLM напрямую не вызывает: его подключает отдельный OpenAI-совместимый шлюз, а агент этот шлюз не видит.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,8 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 |---|---|
 | [Быстрый старт](docs/quickstart.md) | Запуск и проверка портов |
 | [Архитектура](docs/architecture.md) | LiteLLM, бэкенды, порты |
-| [Шлюз LiteLLM](docs/GATEWAY.md) | Вход агентов, конвертация, keepalive |
+| [Шлюз LiteLLM](docs/gateway.md) | Вход агентов, конвертация, keepalive |
+| [Cursor](docs/cursor.md) | Отдельная модель в Cursor и условие публичного адреса |
 | [Браузерный шлюз](docs/browser-gateway.md) | Страницы чатов как upstream LiteLLM |
 | [Запуск и скрипты](docs/launch.md) | Лаунчеры, `model.json`, env |
 | [Агенты](docs/agents.md) | Claude / Cline / Grok |

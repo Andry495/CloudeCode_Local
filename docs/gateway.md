@@ -23,11 +23,15 @@ LiteLLM — единственный вход Claude, Cline и других аг
 |---|---|
 | `POST /v1/messages` | Claude Code |
 | `POST /v1/chat/completions` | Cline и другие OpenAI-клиенты |
+| `GET /cursor/models` | Список моделей для окна Cursor |
+| `POST /cursor/chat/completions` | Запрос окна Cursor. Сам по себе не открывает localhost наружу |
 | `GET /v1/models` | Список моделей; нужен ключ агента или master key из `model.json` |
 | `GET /health/liveliness` | Готовность шлюза, без ключа. Ответ `I'm alive!` |
 | `GET /ui` | Админка LiteLLM. Логин `admin`, пароль — ключ из `model.json` |
 
 Корень `http://127.0.0.1:8080/` — справка API. После первого запуска локальная модель хранится в PostgreSQL и правится в админке. Claude и Cline ходят своими ключами `cloudcode-claude` и `cloudcode-cline`.
+
+Окно Cursor может ходить в `/cursor`, но только если LiteLLM доступен с серверов Cursor. Терминальный `grok` может ходить в `/v1` на localhost. Оба пути описаны в [cursor.md](cursor.md) и сейчас не включены.
 
 ## Куда LiteLLM отправляет запрос
 
