@@ -1,9 +1,0 @@
-[user]
-	name = CloudeCode
-	email = cloudecode@local
-[init]
-	defaultBranch = main
-[core]
-	autocrlf = true
-[advice]
-	detachedHead = false

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Шлюз Claude</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px/1.4 "Segoe UI", sans-serif; background: #121418; color: #e7e4dc; }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
+  .sub { color: #9a958a; margin: 0 0 22px; }
+  a { color: #d7c7a1; }
+  .status { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #2a2e36; }
+  .status.busy { background: #1d4d34; color: #d8ffe8; }
+  .status.bad { background: #5a2a28; color: #ffd8d4; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }
+  .card { background: #1b1f27; border: 1px solid #2c313b; border-radius: 12px; padding: 14px 16px; }
+  .card span { display: block; color: #9a958a; font-size: 13px; }
+  .card strong { display: block; margin-top: 6px; font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
+  .card em { font-style: normal; font-size: 14px; color: #c8c2b6; }
+  .note { margin-top: 22px; color: #9a958a; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Шлюз Claude</h1>
+  <p class="sub" id="up">Связь с моделью ещё не проверена</p>
+  <div id="state" class="status">загрузка</div>
+  <div class="grid">
+    <div class="card"><span>Запросы Claude</span><strong id="messages">—</strong><em>к модели</em></div>
+    <div class="card"><span>Подсчёт токенов</span><strong id="tokens">—</strong><em>запросов</em></div>
+    <div class="card"><span>Переписано команд</span><strong id="rewritten">—</strong><em>блоков</em></div>
+    <div class="card"><span>Проверки auto</span><strong id="checks">—</strong><em>ответов</em></div>
+    <div class="card"><span>Пропущено</span><strong id="allowed">—</strong><em>действий</em></div>
+    <div class="card"><span>Остановлено</span><strong id="flagged">—</strong><em>опасных команд</em></div>
+    <div class="card"><span>Ошибки модели</span><strong id="errors">—</strong><em>ответов</em></div>
+    <div class="card"><span>Клиент оборвал</span><strong id="dropped">—</strong><em>потоков</em></div>
+    <div class="card"><span>Keepalive ping</span><strong id="pings">—</strong><em>пока модель считает</em></div>
+    <div class="card"><span>Последний ответ</span><strong id="last">—</strong><em>миллисекунд</em></div>
+  </div>
+  <p class="note">Метрики модели на своём порту: <a id="model" href="__MODEL_URL__">__MODEL_URL__</a>. Эта страница считает только работу шлюза.</p>
+</main>
+<script>
+function text(id, value) {
+  document.getElementById(id).textContent = value;
+}
+function num(value) {
+  if (value === null || value === undefined) return "—";
+  return Number(value).toLocaleString("ru-RU");
+}
+async function tick() {
+  const state = document.getElementById("state");
+  try {
+    const status = await fetch("/gateway/status");
+    const data = await status.json();
+    text("up", "Модель: " + (data.upstream || "") + (data.alias ? " · " + data.alias : ""));
+    text("messages", num(data.messages));
+    text("tokens", num(data.tokens));
+    text("rewritten", num(data.rewritten));
+    text("checks", num(data.checks));
+    text("allowed", num(data.allowed));
+    text("flagged", num(data.flagged));
+    text("errors", num(data.errors));
+    text("dropped", num(data.dropped));
+    text("pings", num(data.pings));
+    text("last", data.last_ms === null ? "—" : num(data.last_ms));
+    const health = await fetch("/health");
+    if (health.status === 200) {
+      state.className = "status busy";
+      state.textContent = "модель отвечает";
+    } else {
+      state.className = "status";
+      state.textContent = "модель загружается";
+    }
+  } catch (err) {
+    state.className = "status bad";
+    state.textContent = "шлюз недоступен";
+  }
+}
+setInterval(tick, 2000);
+tick();
+</script>
+</body>
+</html>

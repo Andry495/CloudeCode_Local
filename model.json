@@ -1,0 +1,14 @@
+{
+  "alias": "qwen3.6-35b-a3b-uncensored",
+  "file": "models/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf",
+  "port": 8080,
+  "modelPort": 8081,
+  "context": 65536,
+  "claudeContext": 57344,
+  "threads": 7,
+  "temperature": 0.7,
+  "topP": 0.8,
+  "topK": 20,
+  "minFreeRamGb": 20,
+  "apiKey": "sk-local"
+}

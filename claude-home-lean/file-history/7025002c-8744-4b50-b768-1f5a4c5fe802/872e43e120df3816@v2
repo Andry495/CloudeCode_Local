@@ -1,0 +1,129 @@
+#Requires -Version 5.1
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$repoRoot = $PSScriptRoot
+$buildDir = Join-Path $repoRoot 'Build'
+
+& (Join-Path $repoRoot 'setup-unity.ps1')
+& (Join-Path $repoRoot 'generate-bundled-maps.ps1')
+
+# Build Godot client first (fast, no editor needed)
+Write-Host '=== Building Godot Client ===' -ForegroundColor Cyan
+$godotProject = Join-Path $repoRoot 'Modularis.Godot'
+Push-Location $godotProject
+try {
+    dotnet build --configuration Release
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error 'Godot build failed'
+        exit 1
+    }
+    Write-Host 'Godot build OK' -ForegroundColor Green
+}
+finally {
+    Pop-Location
+}
+
+# Build Unity player
+$unityProject = Join-Path $repoRoot 'Unity'
+$exePath = Join-Path $buildDir 'Modularis.exe'
+$logPath = Join-Path $buildDir 'unity-build.log'
+
+function Find-UnityEditor {
+    $found = @()
+
+    $candidates = @(
+        (Join-Path ${env:ProgramFiles} 'Unity\Hub\Editor'),
+        (Join-Path ${env:ProgramFiles(x86)} 'Unity\Hub\Editor'),
+        'D:\Unity\Hub\Editor',
+        'C:\Unity\Hub\Editor'
+    ) | Where-Object { $_ -and (Test-Path $_) }
+
+    foreach ($hubRoot in $candidates) {
+        Get-ChildItem $hubRoot -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+                $exe = Join-Path $_.FullName 'Editor\Unity.exe'
+                if (Test-Path $exe) { $found += $exe }
+            }
+    }
+
+    $installerKey = 'HKLM:\SOFTWARE\Unity Technologies\Installer'
+    if (Test-Path $installerKey) {
+        Get-ChildItem $installerKey -ErrorAction SilentlyContinue | ForEach-Object {
+            $props = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+            $location = $props.'Location x64'
+            if (-not $location) { $location = $props.Location }
+            if ($location) {
+                $exe = Join-Path $location 'Editor\Unity.exe'
+                if (Test-Path $exe) { $found += $exe }
+            }
+        }
+    }
+
+    foreach ($root in @(${env:ProgramFiles}, ${env:ProgramFiles(x86)})) {
+        if (-not $root -or -not (Test-Path $root)) { continue }
+        Get-ChildItem $root -Directory -Filter 'Unity 2022*' -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+                $exe = Join-Path $_.FullName 'Editor\Unity.exe'
+                if (Test-Path $exe) { $found += $exe }
+            }
+    }
+
+    return ($found | Select-Object -Unique | Sort-Object -Descending | Select-Object -First 1)
+}
+
+$unityExe = Find-UnityEditor
+if (-not $unityExe) {
+    Write-Error 'Unity Editor 2022.x not found. Install Unity Hub + Unity 2022.3 LTS.'
+}
+
+if (-not (Test-Path $buildDir)) {
+    New-Item -ItemType Directory -Path $buildDir | Out-Null
+}
+
+Write-Host "Building Windows player with: $unityExe"
+Write-Host "Output: $exePath"
+
+$args = @(
+    '-batchmode',
+    '-nographics',
+    '-quit',
+    '-projectPath', $unityProject,
+    '-buildWindows64Player', $exePath,
+    '-logFile', $logPath
+)
+
+$p = Start-Process -FilePath $unityExe -ArgumentList $args -Wait -PassThru -NoNewWindow
+if ($p.ExitCode -ne 0) {
+    if (Test-Path $logPath) {
+        Write-Host ''
+        Write-Host '--- Unity build log (last 80 lines) ---'
+        Get-Content $logPath -Tail 80
+    }
+    Write-Error "Unity build failed with exit code $($p.ExitCode)"
+}
+
+if (-not (Test-Path $exePath)) {
+    Write-Error "Build reported success but executable not found: $exePath"
+}
+
+Write-Host ''
+Write-Host "Build OK: $exePath"
+Write-Host 'Running smoke verification...'
+& (Join-Path $repoRoot 'verify-game.ps1')
+if ($LASTEXITCODE -ne 0) {
+    Write-Error 'Smoke verification failed. See Build\verify-game.log'
+}
+
+Write-Host ''
+Write-Host 'Smoke test passed.'
+
+# Summary
+Write-Host ''
+Write-Host '=== Build Summary ===' -ForegroundColor Cyan
+Write-Host 'Godot client: Modularis.Godot (Debug build)' -ForegroundColor Green
+Write-Host 'Unity player:  Build/Modularis.exe' -ForegroundColor Green
+Write-Host 'Run Godot:    .\run-godot.ps1' -ForegroundColor Yellow
+Write-Host 'Run Unity:    Build/Modularis.exe' -ForegroundColor Yellow

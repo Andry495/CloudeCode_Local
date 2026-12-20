@@ -1,0 +1,61 @@
+{
+  "numStartups": 2,
+  "hasCompletedOnboarding": true,
+  "lastOnboardingVersion": "2.1.322",
+  "firstStartTime": "2026-12-20T11:16:46.742Z",
+  "firstStartVersion": "2.1.322",
+  "machineID": "59a68c3db3cfa18090eb59e09d659668dedad2398305d62b3e9122a15ac417a4",
+  "opusProMigrationComplete": true,
+  "sonnet1m45MigrationComplete": true,
+  "seenNotifications": {},
+  "hasResetAutoModeOptInForDefaultOffer": true,
+  "migrationVersion": 15,
+  "projects": {
+    "D:/project/neyro/cloudCode": {
+      "allowedTools": [],
+      "mcpContextUris": [],
+      "mcpServers": {},
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false,
+      "lastGracefulShutdown": false,
+      "lastVersionBase": "2.1.322"
+    }
+  },
+  "userID": "3a770099d2ea28e2a1513bbb4df3a8e1b6f60f9137161562ed25529698106967",
+  "pluginUsage": {
+    "cc-plugin-agents-md@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765409808,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-privacy@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765409808,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-plugin-authoring@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765409808,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-diff@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765409808,
+      "lastUsedNumStartups": 2
+    }
+  },
+  "lastClawdEntranceVersion": "2.1.322",
+  "lastReleaseNotesSeen": "2.1.322",
+  "hasSeenAutoDefaultNotice": true,
+  "gitForWindowsLauncher": {
+    "launcher": "C:\\Program Files\\Git\\cmd\\git.exe",
+    "size": 43864,
+    "mtimeMs": 1796057648000,
+    "program": "C:\\Program Files\\Git\\ucrt64\\bin\\git.exe"
+  },
+  "officialMarketplaceAutoInstallAttempted": true,
+  "officialMarketplaceAutoInstalled": true
+}

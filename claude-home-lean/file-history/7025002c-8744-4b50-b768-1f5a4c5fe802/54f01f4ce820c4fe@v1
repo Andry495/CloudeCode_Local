@@ -1,0 +1,31 @@
+# Modularis.Godot
+
+Godot 4 C# client for Modularis simulation engine.
+
+## Architecture
+
+- Core stays 95% intact as .NET 8 classlib
+- Godot wraps it with SceneTree bootstrap, TileMap for terrain, ComputeShader for fields
+- Networking via ENet
+
+## Files
+
+- `GodotApp.cs` - Main application, bootstraps simulation
+- `TerrainRenderer.cs` - TileMap-based terrain rendering
+- `FieldOverlayRenderer.cs` - Field simulation visualization
+- `UIController.cs` - HUD and entity info panels
+- `MapViewport.cs` - Camera/viewport control
+- `NetworkingBridge.cs` - ENet networking bridge
+
+## Building
+
+```bash
+dotnet build Modularis.Godot.csproj
+```
+
+## Running in Godot Editor
+
+1. Open Godot 4.3+
+2. Import this folder as a Godot project
+3. Set the main scene to `Main.tscn`
+4. Run the project

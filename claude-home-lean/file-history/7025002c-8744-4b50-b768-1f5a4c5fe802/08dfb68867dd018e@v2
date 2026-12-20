@@ -1,0 +1,74 @@
+using Godot;
+using Modularis.Core.Simulation;
+
+namespace Modularis.Godot;
+
+/// <summary>
+/// Main UI controller — replaces Unity's UI canvas.
+/// Handles HUD, menus, entity info panels.
+/// </summary>
+public partial class UIController : Control
+{
+    private readonly GameWorld _world;
+    private VBoxContainer? _hudRoot;
+    private Label? _fpsLabel;
+    private Label? _tickLabel;
+    private Label? _agentCountLabel;
+    private PanelContainer? _entityInfoPanel;
+    private Label? _selectedEntityLabel;
+
+    public UIController(GameWorld world)
+    {
+        _world = world;
+        AnchorRight = 1.0f;
+        AnchorBottom = 1.0f;
+        SizeFlagsHorizontal = SizeFlags.Fill;
+        SizeFlagsVertical = SizeFlags.Fill;
+
+        // HUD overlay (top-left)
+        _hudRoot = new VBoxContainer { MarginTop = 10, MarginLeft = 10 };
+        AddChild(_hudRoot);
+
+        _fpsLabel = new Label { Text = "FPS: --" };
+        _hudRoot.AddChild(_fpsLabel);
+
+        _tickLabel = new Label { Text = "Tick: --" };
+        _hudRoot.AddChild(_tickLabel);
+
+        _agentCountLabel = new Label { Text = $"Agents: {_world.Agents.Count}" };
+        _hudRoot.AddChild(_agentCountLabel);
+
+        // Entity info panel (bottom-right)
+        _entityInfoPanel = new PanelContainer
+        {
+            AnchorsPreset = Control.PackedControlPreset.BottomRight,
+            MarginTop = -10,
+            MarginRight = -10,
+            MarginBottom = -10,
+            MarginLeft = 200
+        };
+        AddChild(_entityInfoPanel);
+
+        var infoVBox = new VBoxContainer { MarginAll = 10 };
+        _entityInfoPanel.AddChild(infoVBox);
+
+        _selectedEntityLabel = new Label { Text = "No entity selected" };
+        infoVBox.AddChild(_selectedEntityLabel);
+    }
+
+    public void Update(GameWorld world)
+    {
+        // Update HUD
+        _fpsLabel?.Text = $"FPS: {ProcessThreadFPS}";
+        _tickLabel?.Text = $"Tick: {_world.Networks.StepCount}";
+        _agentCountLabel?.Text = $"Agents: {world.Agents.Count} | Entities: {world.Entities.Count}";
+
+        // Update entity info if selected
+        // (handled via raycast in MapViewport)
+    }
+
+    public void SetSelectedEntityInfo(string info)
+    {
+        _selectedEntityLabel?.Text = info;
+    }
+}

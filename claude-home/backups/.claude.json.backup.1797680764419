@@ -1,0 +1,170 @@
+{
+  "numStartups": 21,
+  "hasUsedStash": true,
+  "tipsHistory": {
+    "new-user-warmup": 1,
+    "plan-mode-for-complex-tasks": 1,
+    "memory-command": 2,
+    "theme-command": 2,
+    "powershell-tool-env": 2,
+    "default-permission-mode-config": 6,
+    "status-line": 7,
+    "prompt-queue": 7,
+    "enter-to-steer-in-relatime": 7,
+    "auto-copy-config-hint": 18,
+    "drag-and-drop-images": 8,
+    "permissions": 11,
+    "double-esc-code-restore": 11,
+    "ide-upsell-external-terminal": 12,
+    "continue": 13,
+    "rename-conversation": 14,
+    "shift-tab": 15,
+    "image-paste": 15,
+    "agent-flag": 16,
+    "desktop-third-party": 17,
+    "focus-view": 18,
+    "subagent-fanout-nudge": 19,
+    "workflow-size-prompting-ambient": 20,
+    "loop-command-nudge": 21
+  },
+  "promptQueueUseCount": 2,
+  "firstStartTime": "2026-11-12T20:51:31.956Z",
+  "firstStartVersion": "2.1.322",
+  "machineID": "a14a610e99ae463b603fac8c7972b15a1c32010d263482b3ad63de5a40615cfa",
+  "opusProMigrationComplete": true,
+  "sonnet1m45MigrationComplete": true,
+  "seenNotifications": {},
+  "hasResetAutoModeOptInForDefaultOffer": true,
+  "migrationVersion": 15,
+  "hasCompletedOnboarding": true,
+  "lastOnboardingVersion": "2.1.322",
+  "projects": {
+    "D:/project/neyro/cloudCode": {
+      "allowedTools": [],
+      "mcpContextUris": [],
+      "mcpServers": {},
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false,
+      "lastGracefulShutdown": false,
+      "lastVersionBase": "2.1.322",
+      "lastCost": 0.12201240000000001,
+      "lastAPIDuration": 367278,
+      "lastAPIDurationWithoutRetries": 367228,
+      "lastToolDuration": 1438,
+      "lastDuration": 5793034,
+      "lastStartTime": 1797374406371,
+      "lastLinesAdded": 0,
+      "lastLinesRemoved": 0,
+      "lastTotalInputTokens": 10378,
+      "lastTotalOutputTokens": 3874,
+      "lastTotalCacheCreationInputTokens": 0,
+      "lastTotalCacheReadInputTokens": 15102,
+      "lastTotalWebSearchRequests": 0,
+      "lastModelUsage": {
+        "qwen3.6-35b-a3b-uncensored": {
+          "inputTokens": 10378,
+          "outputTokens": 3874,
+          "thinkingTokens": 0,
+          "cacheReadInputTokens": 15102,
+          "cacheCreationInputTokens": 0,
+          "webSearchRequests": 0,
+          "costUSD": 0.12201240000000001
+        }
+      },
+      "lastSessionId": "96afc5dc-caa6-4a38-a0d6-2366b3671d5b",
+      "lastFpsAverage": 0.72,
+      "lastFpsLow1Pct": 1206.42
+    }
+  },
+  "userID": "48e722ed4fe459b8763284a599c9b053afd59d4d85f9de064f052208877253d4",
+  "gitForWindowsLauncher": {
+    "launcher": "C:\\Program Files\\Git\\cmd\\git.exe",
+    "size": 43864,
+    "mtimeMs": 1796057648000,
+    "program": "C:\\Program Files\\Git\\ucrt64\\bin\\git.exe"
+  },
+  "pluginUsage": {
+    "cc-plugin-agents-md@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1794516729350,
+      "lastUsedNumStartups": 1
+    },
+    "cc-plugin-privacy@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1794516729350,
+      "lastUsedNumStartups": 1
+    },
+    "cc-plugin-plugin-authoring@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1794516729350,
+      "lastUsedNumStartups": 1
+    },
+    "cc-plugin-diff@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1794516729350,
+      "lastUsedNumStartups": 1
+    }
+  },
+  "lastClawdEntranceVersion": "2.1.322",
+  "lastReleaseNotesSeen": "2.1.322",
+  "hasSeenAutoDefaultNotice": true,
+  "officialMarketplaceAutoInstallAttempted": true,
+  "officialMarketplaceAutoInstalled": true,
+  "tipLifetimeShownCounts": {
+    "new-user-warmup": 1,
+    "plan-mode-for-complex-tasks": 1,
+    "memory-command": 1,
+    "theme-command": 1,
+    "powershell-tool-env": 1,
+    "default-permission-mode-config": 1,
+    "status-line": 1,
+    "prompt-queue": 1,
+    "enter-to-steer-in-relatime": 1,
+    "auto-copy-config-hint": 2,
+    "drag-and-drop-images": 1,
+    "permissions": 1,
+    "double-esc-code-restore": 1,
+    "ide-upsell-external-terminal": 1,
+    "continue": 1,
+    "rename-conversation": 1,
+    "shift-tab": 1,
+    "image-paste": 1,
+    "agent-flag": 1,
+    "desktop-third-party": 1,
+    "focus-view": 1,
+    "subagent-fanout-nudge": 1,
+    "workflow-size-prompting-ambient": 1,
+    "loop-command-nudge": 1
+  },
+  "tipsHistoryByCommand": {
+    "memory": {
+      "tipId": "memory-command",
+      "numStartups": 2
+    },
+    "config": {
+      "tipId": "workflow-size-prompting-ambient",
+      "numStartups": 20
+    },
+    "statusline": {
+      "tipId": "status-line",
+      "numStartups": 7
+    },
+    "permissions": {
+      "tipId": "permissions",
+      "numStartups": 11
+    },
+    "ide": {
+      "tipId": "ide-upsell-external-terminal",
+      "numStartups": 12
+    },
+    "focus": {
+      "tipId": "focus-view",
+      "numStartups": 18
+    }
+  },
+  "lastPlanModeUse": 1796555343990,
+  "hasSeenAutoModeOutsideReadPrompt": true
+}

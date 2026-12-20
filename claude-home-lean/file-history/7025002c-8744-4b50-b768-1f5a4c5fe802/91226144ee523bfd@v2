@@ -1,0 +1,30 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://GodotApp.cs" id="1_godotapp"]
+[ext_resource type="Script" path="res://TerrainRenderer.cs" id="2_terrain"]
+[ext_resource type="Script" path="res://MapViewport.cs" id="3_viewport"]
+[ext_resource type="Script" path="res://UIController.cs" id="4_ui"]
+[ext_resource type="Script" path="res://FieldOverlayRenderer.cs" id="5_fields"]
+[ext_resource type="Script" path="res://NetworkingBridge.cs" id="6_net"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_godotapp")
+
+[node name="TerrainRenderer" type="Node3D" parent="."]
+script = ExtResource("2_terrain")
+
+[node name="MapViewport" type="Node3D" parent="."]
+script = ExtResource("3_viewport")
+
+[node name="FieldOverlay" type="CanvasLayer" parent="."]
+name = "FieldOverlay"
+script = ExtResource("5_fields")
+
+[node name="UIController" type="CanvasLayer" parent="."]
+name = "UIController"
+layer = 1
+script = ExtResource("4_ui")
+
+[node name="NetworkingBridge" type="Node" parent="."]
+name = "NetworkingBridge"
+script = ExtResource("6_net")

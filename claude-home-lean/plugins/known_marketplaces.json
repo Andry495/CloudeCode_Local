@@ -1,0 +1,10 @@
+{
+  "claude-plugins-official": {
+    "source": {
+      "source": "github",
+      "repo": "anthropics/claude-plugins-official"
+    },
+    "installLocation": "D:\\project\\neyro\\cloudCode\\claude-home-lean\\plugins\\marketplaces\\claude-plugins-official",
+    "lastUpdated": "2026-12-20T11:19:18.928Z"
+  }
+}

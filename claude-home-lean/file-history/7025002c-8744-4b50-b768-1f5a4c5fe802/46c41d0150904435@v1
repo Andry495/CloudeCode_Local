@@ -1,0 +1,94 @@
+using Godot;
+using Modularis.Core.World;
+
+namespace Modularis.Godot;
+
+/// <summary>
+/// Renders the terrain grid as a Godot TileMap.
+/// Replaces Unity's GPU instanced terrain system.
+/// </summary>
+public partial class TerrainRenderer : Node3D
+{
+    private TileMap _tileMap;
+    private readonly WorldMap _map;
+    private int _lastWidth;
+    private int _lastHeight;
+    private int _lastSeed;
+
+    public TerrainRenderer(WorldMap map)
+    {
+        _map = map;
+        _lastWidth = map.Width;
+        _lastHeight = map.Height;
+        _lastSeed = map.Seed;
+
+        // Create TileMap layer
+        _tileMap = new TileMap();
+        _tileMap.ZIndex = 0;
+        AddChild(_tileMap);
+
+        // Build initial tiles
+        RebuildTiles();
+    }
+
+    public void Update(WorldWorld world)
+    {
+        // Only rebuild if map changed (seeded, so stable)
+        if (world.Map.Width != _lastWidth || world.Map.Height != _lastHeight || world.Map.Seed != _lastSeed)
+        {
+            RebuildTiles();
+            _lastWidth = world.Map.Width;
+            _lastHeight = world.Map.Height;
+            _lastSeed = world.Map.Seed;
+        }
+
+        // Update tile colors based on entity/agent positions
+        UpdateTileColors(world);
+    }
+
+    private void RebuildTiles()
+    {
+        _tileMap.Clear();
+        // Map tiles to Godot TileSet
+        // Each tile gets a terrain type based on map data
+        for (int y = 0; y < _map.Height; y++)
+        {
+            for (int x = 0; x < _map.Width; x++)
+            {
+                var tileData = _map.GetTile(x, y);
+                var terrainType = GetTerrainType(tileData);
+                _tileMap.SetCell(new TileMapSourceId(0, terrainType), new Vector2I(x, y));
+            }
+        }
+    }
+
+    private void UpdateTileColors(WorldWorld world)
+    {
+        // Update tiles affected by entities, fields, agents
+        foreach (var entity in world.Entities)
+        {
+            var tileData = _map.GetTile(entity.OriginX, entity.OriginY);
+            var terrainType = GetEntityTerrainType(entity.Definition, tileData);
+            _tileMap.SetCell(new TileMapSourceId(0, terrainType), new Vector2I(entity.OriginX, entity.OriginY));
+        }
+    }
+
+    private int GetTerrainType(TileData tileData)
+    {
+        // Map terrain types to tile IDs
+        // 0 = grass, 1 = water, 2 = road, etc.
+        return tileData.TerrainType switch
+        {
+            0 => 0, // grass
+            1 => 1, // water
+            2 => 2, // road
+            _ => 0
+        };
+    }
+
+    private int GetEntityTerrainType(EntityDefinition def, TileData tileData)
+    {
+        // Building tiles override terrain
+        return def.IsBuilding ? 3 : GetTerrainType(tileData);
+    }
+}

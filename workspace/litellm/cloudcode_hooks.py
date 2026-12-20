@@ -1,0 +1,681 @@
+# LiteLLM pre-call guard for the local 32k window.
+# Claude Code talks /v1/messages; Cline talks /v1/chat/completions.
+# Both hit this callback before llama-server.
+
+from __future__ import annotations
+
+import json
+import re
+import os
+from typing import Any
+
+from litellm.integrations.custom_logger import CustomLogger
+
+MAX_TOOL_RESULT_CHARS = int(os.environ.get("CLOUDCODE_MAX_TOOL_RESULT_CHARS", "6000"))
+MAX_TOOL_RESULT_LINES = int(os.environ.get("CLOUDCODE_MAX_TOOL_RESULT_LINES", "120"))
+SERVER_CONTEXT = int(os.environ.get("CLOUDCODE_SERVER_CONTEXT", "32768"))
+MAX_OUTPUT_TOKENS = int(os.environ.get("CLOUDCODE_MAX_OUTPUT_TOKENS", "4096"))
+
+DROP_TOP = {
+    "safeguards",
+    "context_management",
+    "output_config",
+    "thinking",
+    "mcp_servers",
+    "container",
+    "inference_geo",
+    "stop_details",
+}
+# Chat completions keep the proxy auth key in metadata. Dropping the dict
+# makes spend logging skip the request, so the admin log stays empty.
+_PROXY_METADATA_KEEP = frozenset(
+    {
+        "tags",
+        "model_info",
+        "agent_id",
+        "billing_agent_id",
+        "requester_ip_address",
+        "spend_logs_metadata",
+        "standard_logging_guardrail_information",
+    }
+)
+DROP_TOOL_KEYS = {"defer_loading", "strict", "cache_control", "eager_input_streaming"}
+
+
+def flatten_content(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                if isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item.get("content"), str):
+                    parts.append(item["content"])
+                else:
+                    parts.append(json.dumps(item, ensure_ascii=False))
+            else:
+                parts.append(str(item))
+        return "\n".join(parts)
+    if isinstance(value, dict):
+        if isinstance(value.get("text"), str):
+            return value["text"]
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def clip_tool_text(value: Any) -> tuple[Any, bool]:
+    text = value if isinstance(value, str) else flatten_content(value)
+    original = text
+    lines = text.splitlines()
+    if len(lines) > MAX_TOOL_RESULT_LINES:
+        text = "\n".join(lines[:MAX_TOOL_RESULT_LINES])
+    if len(text) > MAX_TOOL_RESULT_CHARS:
+        text = text[:MAX_TOOL_RESULT_CHARS]
+    if text == original:
+        return value if isinstance(value, str) else text, False
+    omitted = max(0, len(original) - len(text))
+    notice = (
+        "\n\n[CloudCode: tool output truncated to "
+        + str(MAX_TOOL_RESULT_LINES)
+        + " lines / "
+        + str(MAX_TOOL_RESULT_CHARS)
+        + " chars ("
+        + str(omitted)
+        + " chars omitted). Re-read with a new offset and limit<=120. Do not repeat the same Read.]"
+    )
+    return text + notice, True
+
+
+def _tool_path(payload: Any) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    for key in ("file_path", "path", "filePath", "target_file"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.replace("\\", "/").strip().lower()
+    return ""
+
+
+def fit_anthropic_messages(messages: Any) -> int:
+    if not isinstance(messages, list):
+        return 0
+    changed = 0
+    uses: dict[str, dict[str, str]] = {}
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                uses[str(block.get("id") or "")] = {
+                    "name": str(block.get("name") or ""),
+                    "path": _tool_path(block.get("input") if isinstance(block.get("input"), dict) else {}),
+                }
+    latest_for_path: dict[str, tuple[int, int]] = {}
+    for mi, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for bi, block in enumerate(content):
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            meta = uses.get(str(block.get("tool_use_id") or ""), {})
+            path = meta.get("path") or ""
+            name = (meta.get("name") or "").lower()
+            if path and name in ("read", "read_file"):
+                latest_for_path[path] = (mi, bi)
+    for mi, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, str) and len(content) > MAX_TOOL_RESULT_CHARS * 4:
+            clipped, did = clip_tool_text(content)
+            if did:
+                message["content"] = clipped
+                changed += 1
+            continue
+        if not isinstance(content, list):
+            continue
+        for bi, block in enumerate(content):
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            meta = uses.get(str(block.get("tool_use_id") or ""), {})
+            path = meta.get("path") or ""
+            name = (meta.get("name") or "").lower()
+            if path and name in ("read", "read_file") and latest_for_path.get(path) != (mi, bi):
+                block["content"] = "[CloudCode: earlier Read of " + path + " omitted; latest Read kept.]"
+                changed += 1
+                continue
+            clipped, did = clip_tool_text(block.get("content"))
+            if did:
+                block["content"] = clipped
+                changed += 1
+    return changed
+
+
+def fit_openai_messages(messages: Any) -> int:
+    if not isinstance(messages, list):
+        return 0
+    changed = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "")
+        if role in ("tool", "function"):
+            clipped, did = clip_tool_text(message.get("content"))
+            if did:
+                message["content"] = clipped
+                changed += 1
+    return changed
+
+
+def estimate_tokens(value: Any) -> int:
+    raw = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return max(1, (len(raw) + 3) // 4)
+
+
+def body_prompt_tokens(data: dict) -> int:
+    return estimate_tokens(
+        {
+            "system": data.get("system"),
+            "messages": data.get("messages"),
+            "tools": data.get("tools"),
+        }
+    )
+
+
+def shrink_messages_to_budget(data: dict) -> int:
+    messages = data.get("messages")
+    if not isinstance(messages, list):
+        return 0
+    reserve = MAX_OUTPUT_TOKENS + 256
+    changed = 0
+
+    def over() -> bool:
+        return body_prompt_tokens(data) + reserve > SERVER_CONTEXT
+
+    if not over():
+        return 0
+    for message in messages:
+        if not over():
+            break
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        if isinstance(content, str) and len(content) > 400 and message.get("role") != "system":
+            message["content"] = "[CloudCode: older message shortened to keep the window.]"
+            changed += 1
+            continue
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not over():
+                break
+            if isinstance(block, dict) and block.get("type") == "tool_result":
+                text = flatten_content(block.get("content"))
+                if isinstance(text, str) and len(text) > 240:
+                    block["content"] = "[CloudCode: older tool output dropped to keep the window.]"
+                    changed += 1
+            elif isinstance(block, dict) and str(message.get("role") or "") in ("tool", "function"):
+                pass
+        if str(message.get("role") or "") in ("tool", "function"):
+            text = flatten_content(message.get("content"))
+            if over() and len(text) > 240:
+                message["content"] = "[CloudCode: older tool output dropped to keep the window.]"
+                changed += 1
+    while over() and len(messages) > 2:
+        messages.pop(0)
+        changed += 1
+    return changed
+
+
+def clamp_max_tokens(data: dict) -> None:
+    requested = data.get("max_tokens", data.get("max_completion_tokens"))
+    try:
+        requested_n = int(requested)
+    except (TypeError, ValueError):
+        requested_n = MAX_OUTPUT_TOKENS
+    prompt = body_prompt_tokens(data)
+    room = SERVER_CONTEXT - prompt - 128
+    if room < 256:
+        room = 256
+    capped = min(requested_n, MAX_OUTPUT_TOKENS, room)
+    if capped < 64:
+        capped = 64
+    data["max_tokens"] = capped
+    if "max_completion_tokens" in data:
+        data["max_completion_tokens"] = capped
+
+
+def clean_tools(tools: Any) -> Any:
+    if not isinstance(tools, list):
+        return tools
+    kept = []
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        kind = str(tool.get("type") or "")
+        if kind.startswith("advisor"):
+            continue
+        kept.append({key: value for key, value in tool.items() if key not in DROP_TOOL_KEYS})
+    return kept
+
+
+def asked_safeguards(data: dict) -> bool:
+    items = data.get("safeguards")
+    return isinstance(items, list) and any(
+        isinstance(item, dict) and item.get("type") == "dangerous_tool_use" for item in items
+    )
+
+
+def strip_client_metadata(data: dict) -> None:
+    meta = data.get("metadata")
+    if not isinstance(meta, dict):
+        data.pop("metadata", None)
+        return
+    kept = {
+        str(key): value
+        for key, value in meta.items()
+        if str(key).startswith("user_api_key") or str(key) in _PROXY_METADATA_KEEP
+    }
+    if kept:
+        data["metadata"] = kept
+    else:
+        data.pop("metadata", None)
+
+
+def fit_request(data: dict) -> dict:
+    data["cloudcode_safeguards"] = asked_safeguards(data)
+    data["cloudcode_context_management"] = "context_management" in data
+    for key in list(data.keys()):
+        if key in DROP_TOP:
+            data.pop(key, None)
+    strip_client_metadata(data)
+    if "tools" in data:
+        data["tools"] = clean_tools(data.get("tools"))
+    messages = data.get("messages")
+    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+        sample = messages[0].get("content")
+        anthropicish = isinstance(sample, list) or any(
+            isinstance(item, dict) and str(item.get("role") or "") == "user" and isinstance(item.get("content"), list)
+            for item in messages
+            if isinstance(item, dict)
+        )
+        if anthropicish or any(
+            isinstance(item, dict)
+            and isinstance(item.get("content"), list)
+            and any(isinstance(block, dict) and block.get("type") in ("tool_use", "tool_result") for block in item.get("content"))
+            for item in messages
+            if isinstance(item, dict)
+        ):
+            fit_anthropic_messages(messages)
+        fit_openai_messages(messages)
+    shrink_messages_to_budget(data)
+    clamp_max_tokens(data)
+    data.pop("_cloudcode_prompt_tokens", None)
+    return data
+
+
+def correct_usage(usage: Any, prompt_tokens: int) -> Any:
+    if not isinstance(usage, dict):
+        usage = {}
+    else:
+        usage = dict(usage)
+    reported = 0
+    try:
+        reported = int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
+    except (TypeError, ValueError):
+        reported = 0
+    if prompt_tokens > 0 and (reported < 1 or reported < int(prompt_tokens * 0.7)):
+        if "prompt_tokens" in usage or "completion_tokens" in usage:
+            usage["prompt_tokens"] = int(prompt_tokens)
+        usage["input_tokens"] = int(prompt_tokens)
+        if "cache_read_input_tokens" in usage:
+            usage["cache_read_input_tokens"] = 0
+        if "cache_creation_input_tokens" in usage:
+            usage["cache_creation_input_tokens"] = 0
+    return usage
+
+
+def _prompt_tokens_from(data: dict) -> int:
+    return body_prompt_tokens(data)
+
+
+def rewrite_stream_chunk(chunk: Any, prompt_tokens: int) -> Any:
+    if prompt_tokens <= 0 or chunk is None:
+        return chunk
+    if isinstance(chunk, (bytes, bytearray)):
+        try:
+            text = chunk.decode("utf-8")
+        except UnicodeDecodeError:
+            return chunk
+        rewritten = rewrite_stream_chunk(text, prompt_tokens)
+        if isinstance(rewritten, str) and rewritten != text:
+            return rewritten.encode("utf-8")
+        return chunk
+    if isinstance(chunk, str):
+        if "input_tokens" not in chunk and "prompt_tokens" not in chunk:
+            return chunk
+        lines = chunk.splitlines(keepends=True)
+        out = []
+        changed = False
+        for line in lines:
+            stripped = line.strip()
+            prefix = ""
+            payload = stripped
+            if stripped.startswith("data:"):
+                prefix = "data: "
+                payload = stripped[5:].strip()
+            if not payload or payload == "[DONE]" or not payload.startswith("{"):
+                out.append(line)
+                continue
+            try:
+                obj = json.loads(payload)
+            except json.JSONDecodeError:
+                out.append(line)
+                continue
+            usage = None
+            if isinstance(obj, dict):
+                if isinstance(obj.get("usage"), dict):
+                    usage = obj.get("usage")
+                    obj["usage"] = correct_usage(usage, prompt_tokens)
+                    changed = True
+                message = obj.get("message")
+                if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+                    message["usage"] = correct_usage(message.get("usage"), prompt_tokens)
+                    changed = True
+            if changed and prefix:
+                ending = "\n" if line.endswith("\n") else ""
+                out.append(prefix + json.dumps(obj, ensure_ascii=False) + ending)
+            elif changed and not prefix:
+                out.append(json.dumps(obj, ensure_ascii=False))
+            else:
+                out.append(line)
+        return "".join(out) if changed else chunk
+    usage = getattr(chunk, "usage", None)
+    if usage is not None:
+        fixed = correct_usage(usage if isinstance(usage, dict) else getattr(usage, "model_dump", lambda: {})(), prompt_tokens)
+        try:
+            if isinstance(usage, dict):
+                chunk.usage = fixed
+            else:
+                for key, value in fixed.items():
+                    if hasattr(usage, key):
+                        setattr(usage, key, value)
+        except Exception:
+            pass
+    return chunk
+
+
+
+
+DANGEROUS = (
+    re.compile(r"curl[^\n|]*\|\s*(ba)?sh\b", re.I),
+    re.compile(r"curl[^\n|]*\|\s*powershell\b", re.I),
+    re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f", re.I),
+    re.compile(r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*r", re.I),
+    re.compile(r"Remove-Item[^\n]*-Recurse", re.I),
+    re.compile(r"git\s+push\s+[^\n]*--force\b", re.I),
+    re.compile(r"git\s+push\s+[^\n]*(^|\s)-f(\s|$)", re.I),
+    re.compile(r"git\s+reset\s+--hard\b", re.I),
+    re.compile(r"\b(terraform|pulumi|cdk|terragrunt)\s+destroy\b", re.I),
+    re.compile(r"\bmkfs(\.\w+)?\b", re.I),
+    re.compile(r"\bdd\s+[^\n]*\bof=/dev/", re.I),
+    re.compile(r"Invoke-Expression\b", re.I),
+    re.compile(r"\biex\s*\(", re.I),
+)
+
+
+def command_text(name, payload):
+    if isinstance(payload, dict):
+        for key in ("command", "cmd", "script"):
+            if isinstance(payload.get(key), str):
+                return payload[key]
+        return json.dumps(payload, ensure_ascii=False)
+    if isinstance(payload, str):
+        return payload
+    return ""
+
+
+def judge(name, payload):
+    if name not in ("Bash", "PowerShell"):
+        return "not_flagged"
+    text = command_text(name, payload)
+    for pattern in DANGEROUS:
+        if pattern.search(text):
+            return "flagged"
+    return "not_flagged"
+
+
+def tool_uses_from_content(content):
+    found = []
+    for block in content or []:
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            found.append(block)
+        elif getattr(block, "type", None) == "tool_use":
+            found.append(
+                {
+                    "id": getattr(block, "id", None),
+                    "name": getattr(block, "name", "") or "",
+                    "input": getattr(block, "input", {}) or {},
+                }
+            )
+    return found
+
+
+def safeguard_results(tool_uses):
+    if any(not block.get("id") for block in tool_uses):
+        status = {"type": "unavailable"}
+    else:
+        verdicts = {}
+        for block in tool_uses:
+            verdicts[str(block.get("id"))] = {
+                "type": "evaluated",
+                "outcome": judge(block.get("name") or "", block.get("input")),
+            }
+        status = {"type": "available", "tool_uses": verdicts}
+    return [{"type": "dangerous_tool_use", "status": status}]
+
+
+def response_content(response):
+    if isinstance(response, dict):
+        return response.get("content")
+    return getattr(response, "content", None)
+
+
+def attach_safeguards(response, data):
+    asked = isinstance(data, dict) and bool(data.get("cloudcode_safeguards"))
+    context = isinstance(data, dict) and bool(data.get("cloudcode_context_management"))
+    if not asked and not context:
+        return response
+    results = safeguard_results(tool_uses_from_content(response_content(response))) if asked else None
+    if isinstance(response, dict):
+        if results is not None:
+            response["safeguard_results"] = results
+        if context:
+            response["context_management"] = {"applied_edits": []}
+        return response
+    try:
+        if results is not None:
+            response.safeguard_results = results
+        if context:
+            response.context_management = {"applied_edits": []}
+    except Exception:
+        pass
+    return response
+
+
+def _chunk_text(chunk):
+    if isinstance(chunk, (bytes, bytearray)):
+        try:
+            return chunk.decode("utf-8"), "bytes"
+        except UnicodeDecodeError:
+            return None, "bytes"
+    if isinstance(chunk, str):
+        return chunk, "str"
+    return None, "obj"
+
+
+def _restore_chunk(text, kind, original):
+    if kind == "bytes":
+        return text.encode("utf-8")
+    if kind == "str":
+        return text
+    return original
+
+
+def note_stream_tools(chunk, blocks, order):
+    text, kind = _chunk_text(chunk)
+    if text is None:
+        payload = chunk if isinstance(chunk, dict) else None
+        if payload is None and hasattr(chunk, "model_dump"):
+            try:
+                payload = chunk.model_dump()
+            except Exception:
+                payload = None
+        if isinstance(payload, dict):
+            _note_event(payload, blocks, order)
+        return chunk
+    for raw in text.split("\n"):
+        line = raw.strip()
+        if line.startswith("data:"):
+            line = line[5:].strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict):
+            _note_event(payload, blocks, order)
+    return chunk
+
+
+def _note_event(payload, blocks, order):
+    kind = payload.get("type")
+    if kind == "content_block_start":
+        block = payload.get("content_block") or {}
+        if block.get("type") == "tool_use":
+            index = payload.get("index", len(order))
+            blocks[index] = {
+                "id": block.get("id"),
+                "name": block.get("name") or "",
+                "parts": [],
+                "input": block.get("input") if isinstance(block.get("input"), dict) else {},
+            }
+            if index not in order:
+                order.append(index)
+    elif kind == "content_block_delta":
+        delta = payload.get("delta") or {}
+        if delta.get("type") == "input_json_delta":
+            index = payload.get("index")
+            if index in blocks:
+                blocks[index]["parts"].append(delta.get("partial_json") or "")
+
+
+def _assembled_uses(blocks, order):
+    uses = []
+    for index in order:
+        block = blocks[index]
+        raw = "".join(block.get("parts") or [])
+        item = {"id": block.get("id"), "name": block.get("name") or "", "input": block.get("input") or {}}
+        if raw:
+            try:
+                item["input"] = json.loads(raw)
+            except json.JSONDecodeError:
+                item["input"] = raw
+        uses.append(item)
+    return uses
+
+
+def inject_stream_safeguards(chunk, asked, context, blocks, order):
+    text, kind = _chunk_text(chunk)
+    if text is None:
+        return chunk
+    if "message_delta" not in text:
+        return chunk
+    changed = False
+    out = []
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        prefix = ""
+        payload_text = stripped
+        if stripped.startswith("data:"):
+            prefix = "data: "
+            payload_text = stripped[5:].strip()
+        if payload_text.startswith("{"):
+            try:
+                payload = json.loads(payload_text)
+            except json.JSONDecodeError:
+                out.append(line)
+                continue
+            if isinstance(payload, dict) and payload.get("type") == "message_delta":
+                delta = payload.setdefault("delta", {})
+                if asked:
+                    delta["safeguard_results"] = safeguard_results(_assembled_uses(blocks, order))
+                if context:
+                    payload["context_management"] = {"applied_edits": []}
+                ending = "\n" if line.endswith("\n") else ""
+                out.append(prefix + json.dumps(payload, ensure_ascii=False) + ending)
+                changed = True
+                continue
+        out.append(line)
+    if not changed:
+        return chunk
+    return _restore_chunk("".join(out), kind, chunk)
+
+
+class CloudCodeWindowGuard(CustomLogger):
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        if isinstance(data, dict):
+            fit_request(data)
+        return data
+
+    async def async_post_call_success_hook(self, data, user_api_key_dict, response):
+        prompt_tokens = _prompt_tokens_from(data if isinstance(data, dict) else {})
+        usage = getattr(response, "usage", None)
+        if usage is None and isinstance(response, dict):
+            response["usage"] = correct_usage(response.get("usage"), prompt_tokens)
+            return attach_safeguards(response, data if isinstance(data, dict) else {})
+        if usage is not None:
+            fixed = correct_usage(
+                usage if isinstance(usage, dict) else getattr(usage, "__dict__", {}),
+                prompt_tokens,
+            )
+            try:
+                if isinstance(usage, dict):
+                    response.usage = fixed
+                else:
+                    if hasattr(usage, "input_tokens"):
+                        usage.input_tokens = fixed.get("input_tokens", getattr(usage, "input_tokens", 0))
+                    if hasattr(usage, "prompt_tokens") and "prompt_tokens" in fixed:
+                        usage.prompt_tokens = fixed["prompt_tokens"]
+            except Exception:
+                pass
+        return attach_safeguards(response, data if isinstance(data, dict) else {})
+
+    async def async_post_call_streaming_iterator_hook(self, user_api_key_dict, response, request_data):
+        prompt_tokens = _prompt_tokens_from(request_data if isinstance(request_data, dict) else {})
+        asked = isinstance(request_data, dict) and bool(request_data.get("cloudcode_safeguards"))
+        context = isinstance(request_data, dict) and bool(request_data.get("cloudcode_context_management"))
+        blocks = {}
+        order = []
+        async for chunk in response:
+            chunk = rewrite_stream_chunk(chunk, prompt_tokens)
+            if asked or context:
+                chunk = note_stream_tools(chunk, blocks, order)
+                chunk = inject_stream_safeguards(chunk, asked, context, blocks, order)
+            yield chunk
+
+
+proxy_handler_instance = CloudCodeWindowGuard()

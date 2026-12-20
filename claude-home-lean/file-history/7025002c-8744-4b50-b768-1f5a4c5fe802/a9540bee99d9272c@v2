@@ -1,0 +1,53 @@
+# Run Modularis with Godot 4 engine
+# Usage: .\run-godot.ps1
+
+$repoRoot = $PSScriptRoot
+$godotProject = Join-Path $repoRoot 'Modularis.Godot'
+$slnFile = Join-Path $repoRoot 'Modularis.sln'
+
+Write-Host "=== Modularis Godot Launcher ===" -ForegroundColor Cyan
+
+# Build .NET project first
+Write-Host "Building Modularis.Godot..." -ForegroundColor Yellow
+Push-Location $godotProject
+try {
+    dotnet build --configuration Debug
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Build failed"
+        exit 1
+    }
+}
+finally {
+    Pop-Location
+}
+
+# Find Godot executable
+function Find-Godot {
+    $candidates = @(
+        (Join-Path ${env:ProgramFiles} 'Godot\Godot.exe'),
+        (Join-Path ${env:ProgramFiles} 'Godot\Godot_v4.3-stable_win64.exe'),
+        'D:\Godot\Godot.exe',
+        'C:\Godot\Godot.exe'
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path $c) { return $c }
+    }
+    return $null
+}
+
+$godotExe = Find-Godot
+if (-not $godotExe) {
+    Write-Host 'Godot 4.3+ not found. Install Godot from https://godotengine.org' -ForegroundColor Yellow
+    Write-Host 'Trying to run Godot from PATH...' -ForegroundColor Yellow
+    $godotExe = Get-Command godot -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if (-not $godotExe) {
+        Write-Error 'Godot not found in PATH either.'
+        exit 1
+    }
+}
+
+Write-Host "Starting Godot: $godotExe" -ForegroundColor Green
+Write-Host "Project: $godotProject" -ForegroundColor Green
+
+# Run Godot with the project
+& $godotExe --path $godotProject

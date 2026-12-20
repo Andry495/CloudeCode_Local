@@ -1,0 +1,19 @@
+litellm_settings:
+  drop_params: true
+  telemetry: false
+  request_timeout: 6000
+  sse_keepalive_ping_interval_seconds: 10
+  callbacks: cloudcode_hooks.proxy_handler_instance
+general_settings:
+  master_key: sk-local
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
+  background_health_checks: true
+  health_check_interval: 300
+  health_check_skip_disabled_background_models: true
+guardrails:
+  - guardrail_name: cloudcode-local-checks
+    litellm_params:
+      guardrail: cloudcode_guardrail.CloudCodeLocalGuardrail
+      mode: [pre_call, post_call]
+      default_on: true

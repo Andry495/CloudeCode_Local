@@ -1,0 +1,6 @@
+models/
+runtime/
+downloads/
+.git/
+**/node_modules/
+**/.git/

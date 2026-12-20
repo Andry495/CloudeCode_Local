@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "D:/project/neyro/cloudCode/bin/mcp-filesystem.cmd",
+      "description": "Filesystem access limited to this portable folder"
+    }
+  }
+}

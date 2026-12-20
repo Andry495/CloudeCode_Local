@@ -1,0 +1,52 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Read|Glob",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/read-hygiene-hook.js"
+        }
+      ]
+    },
+    {
+      "matcher": "Bash|Shell",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/tool-hygiene-hook.js"
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/prompt-route-hook.js"
+        }
+      ]
+    }
+  ],
+  "PreCompact": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/compact-hygiene-hook.js"
+        }
+      ]
+    }
+  ],
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/compact-hygiene-hook.js"
+        }
+      ]
+    }
+  ]
+}

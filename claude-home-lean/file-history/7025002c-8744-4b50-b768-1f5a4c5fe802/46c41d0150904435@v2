@@ -1,0 +1,117 @@
+using Godot;
+using Modularis.Core.World;
+
+namespace Modularis.Godot;
+
+/// <summary>
+/// Renders the terrain grid as a Godot TileMap.
+/// Replaces Unity's GPU instanced terrain system.
+/// </summary>
+public partial class TerrainRenderer : Node3D
+{
+    private TileMap _tileMap;
+    private TileSet _tileSet;
+    private TileSetAtlasSource _tileSource;
+    private readonly WorldMap _map;
+    private int _lastWidth;
+    private int _lastHeight;
+    private int _lastSeed;
+
+    // Terrain type palette: maps WorldMap terrain codes to TileSet cell indices
+    // 0=grassland, 1=shallow water, 2=deep water, 3=forest, 4=highland,
+    // 5=mountain, 6=snow, 7=road, 8=building, 9=farmland
+    private static readonly int[] TerrainPalette = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+
+    public TerrainRenderer(WorldMap map)
+    {
+        _map = map;
+        _lastWidth = map.Width;
+        _lastHeight = map.Height;
+        _lastSeed = map.Seed;
+
+        // Create TileSet with a single atlas source
+        _tileSet = new TileSet();
+        _tileSource = new TileSetAtlasSource();
+        _tileSource.TileSize = new Vector2I(1, 1); // 1x1 tile grid
+        _tileSet.AddSource(_tileSource, 0);
+
+        // Register all terrain types as valid cells (0-9)
+        for (int i = 0; i < 10; i++)
+        {
+            _tileSet.AddSourceTileShape(_tileSource, i, new TileSetAtlasSource.TileShapeData
+            {
+                Shape = TileSetAtlasSource.TileShapeType.Rectangles,
+                ShapeData = new Godot.Collections.Array<Rect2I> { new Rect2I(0, 0, 1, 1) }
+            });
+        }
+
+        // Create TileMap and assign the TileSet
+        _tileMap = new TileMap
+        {
+            TileSet = _tileSet,
+            ZIndex = 0
+        };
+        AddChild(_tileMap);
+
+        // Build initial tiles
+        RebuildTiles();
+    }
+
+    public void Update(GameWorld world)
+    {
+        // Only rebuild if map changed (seeded, so stable)
+        if (world.Map.Width != _lastWidth || world.Map.Height != _lastHeight || world.Map.Seed != _lastSeed)
+        {
+            RebuildTiles();
+            _lastWidth = world.Map.Width;
+            _lastHeight = world.Map.Height;
+            _lastSeed = world.Map.Seed;
+        }
+
+        // Update tile colors based on entity/agent positions
+        UpdateTileColors(world);
+    }
+
+    private void RebuildTiles()
+    {
+        _tileMap.Clear();
+        // Map tiles to Godot TileSet
+        // Each tile gets a terrain type based on map data
+        for (int y = 0; y < _map.Height; y++)
+        {
+            for (int x = 0; x < _map.Width; x++)
+            {
+                var tileData = _map.GetTile(x, y);
+                var cellType = GetCellType(tileData);
+                _tileMap.SetCell(0, new Vector2I(x, y), cellType);
+            }
+        }
+    }
+
+    private void UpdateTileColors(GameWorld world)
+    {
+        // Update tiles affected by entities, fields, agents
+        foreach (var entity in world.Entities)
+        {
+            var tileData = _map.GetTile(entity.OriginX, entity.OriginY);
+            var cellType = GetEntityCellType(entity.Definition, tileData);
+            _tileMap.SetCell(0, new Vector2I(entity.OriginX, entity.OriginY), cellType);
+        }
+    }
+
+    private int GetCellType(TileData tileData)
+    {
+        // Map terrain types to tile IDs
+        // Clamp to valid range
+        int type = tileData.TerrainType;
+        if (type < 0 || type >= 10) return 0; // default to grass
+        return type;
+    }
+
+    private int GetEntityCellType(EntityDefinition def, TileData tileData)
+    {
+        // Building tiles override terrain
+        if (def.IsBuilding) return 8; // building tile
+        return GetCellType(tileData);
+    }
+}

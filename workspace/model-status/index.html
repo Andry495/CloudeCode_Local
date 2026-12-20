@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Локальная модель</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0;
+    font: 16px/1.4 "Segoe UI", sans-serif;
+    background: #121418;
+    color: #e7e4dc;
+  }
+  main { max-width: 880px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
+  .sub { color: #9a958a; margin: 0 0 22px; }
+  .status { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #2a2e36; }
+  .status.busy { background: #1d4d34; color: #d8ffe8; }
+  .status.wait { background: #2a2e36; }
+  .status.bad { background: #5a2a28; color: #ffd8d4; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }
+  .card { background: #1b1f27; border: 1px solid #2c313b; border-radius: 12px; padding: 14px 16px; }
+  .card span { display: block; color: #9a958a; font-size: 13px; }
+  .card strong { display: block; margin-top: 6px; font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
+  .card em { font-style: normal; font-size: 14px; color: #c8c2b6; }
+  .note { margin-top: 22px; color: #9a958a; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Локальная модель</h1>
+  <p class="sub" id="model">Жду ответ сервера</p>
+  <div id="state" class="status wait">загрузка</div>
+  <div class="grid">
+    <div class="card"><span>Скорость ответа</span><strong id="gen">—</strong><em>токенов в секунду</em></div>
+    <div class="card"><span>Скорость промпта</span><strong id="prompt">—</strong><em>токенов в секунду</em></div>
+    <div class="card"><span>Сгенерировано</span><strong id="gen-total">—</strong><em>токенов за сессию</em></div>
+    <div class="card"><span>Промпт</span><strong id="prompt-total">—</strong><em>токенов за сессию</em></div>
+    <div class="card"><span>Сейчас в работе</span><strong id="busy">—</strong><em>запросов</em></div>
+    <div class="card"><span>Контекст слота</span><strong id="ctx">—</strong><em id="ctx-sub">токенов</em></div>
+  </div>
+  <p class="note" id="note">Цифры обновляются сами. Это только модель. Шлюз Claude открыт отдельно: <a id="gateway" href="__GATEWAY_URL__">__GATEWAY_URL__</a></p>
+</main>
+<script>
+const key = __API_KEY_JSON__;
+const headers = key ? { Authorization: "Bearer " + key } : {};
+
+function text(id, value) {
+  document.getElementById(id).textContent = value;
+}
+
+function gauge(body, name) {
+  const lines = body.split("\n");
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i];
+    if (!line || line.startsWith("#")) continue;
+    if (line.startsWith(name + " ") || line.startsWith(name + "{")) {
+      const parts = line.trim().split(/\s+/);
+      const n = Number(parts[parts.length - 1]);
+      if (Number.isFinite(n)) return n;
+    }
+  }
+  return null;
+}
+
+function fmt(n, digits) {
+  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  if (Math.abs(n) >= 100) return Math.round(n).toLocaleString("ru-RU");
+  return n.toLocaleString("ru-RU", { maximumFractionDigits: digits });
+}
+
+async function tick() {
+  const state = document.getElementById("state");
+  try {
+    const health = await fetch("/health");
+    if (health.status === 503) {
+      state.className = "status wait";
+      state.textContent = "модель загружается";
+      text("model", "Файл ещё читается в память. Первая загрузка занимает несколько минут.");
+      return;
+    }
+  } catch (err) {
+    state.className = "status bad";
+    state.textContent = "нет связи";
+    text("model", "Сервер модели не отвечает.");
+    return;
+  }
+
+  const [metricsRes, slotsRes, propsRes] = await Promise.all([
+    fetch("/metrics", { headers: headers }),
+    fetch("/slots", { headers: headers }),
+    fetch("/props", { headers: headers })
+  ]);
+
+  if (metricsRes.status === 401 || slotsRes.status === 401) {
+    state.className = "status bad";
+    state.textContent = "ошибка ключа";
+    text("model", "Сервер не принял ключ страницы.");
+    return false;
+  }
+
+  const metrics = await metricsRes.text();
+  const genSpeed = gauge(metrics, "llamacpp:predicted_tokens_seconds");
+  const promptSpeed = gauge(metrics, "llamacpp:prompt_tokens_seconds");
+  const genTotal = gauge(metrics, "llamacpp:tokens_predicted_total");
+  const promptTotal = gauge(metrics, "llamacpp:prompt_tokens_total");
+  const busy = gauge(metrics, "llamacpp:requests_processing");
+
+  text("gen", fmt(genSpeed, 1));
+  text("prompt", fmt(promptSpeed, 1));
+  text("gen-total", fmt(genTotal, 0));
+  text("prompt-total", fmt(promptTotal, 0));
+  text("busy", fmt(busy, 0));
+
+  let slot = null;
+  try {
+    const slots = await slotsRes.json();
+    if (Array.isArray(slots) && slots.length) {
+      slot = slots.find((item) => item.is_processing) || slots[0];
+    }
+  } catch (err) {
+    slot = null;
+  }
+
+  if (slot) {
+    const decoded = slot.next_token && slot.next_token.n_decoded;
+    const live = slot.timings && slot.timings.predicted_per_second;
+    if (live) text("gen", fmt(live, 1));
+    const promptLive = slot.timings && slot.timings.prompt_per_second;
+    if (promptLive) text("prompt", fmt(promptLive, 1));
+    text("ctx", fmt(slot.n_ctx, 0));
+    document.getElementById("ctx-sub").textContent = decoded ? ("окно, в ответе " + fmt(decoded, 0)) : "окно контекста";
+    state.className = slot.is_processing ? "status busy" : "status wait";
+    state.textContent = slot.is_processing ? "считает ответ" : "ждёт запрос";
+  } else {
+    state.className = busy ? "status busy" : "status wait";
+    state.textContent = busy ? "считает ответ" : "ждёт запрос";
+  }
+
+  try {
+    const props = await propsRes.json();
+    const alias = props.model_alias || props.model_path || props.default_generation_settings && props.default_generation_settings.model || "";
+    if (alias) text("model", String(alias).split(/[\\/]/).pop());
+  } catch (err) {
+    /* props необязательны для цифр */
+  }
+}
+
+async function loop() {
+  const ok = await tick();
+  setTimeout(loop, ok === false ? 15000 : 2000);
+}
+loop();
+</script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+{
+  "numStartups": 2,
+  "tipsHistory": {
+    "new-user-warmup": 2,
+    "plan-mode-for-complex-tasks": 2,
+    "memory-command": 2,
+    "theme-command": 2,
+    "powershell-tool-env": 2,
+    "status-line": 2,
+    "prompt-queue": 2,
+    "enter-to-steer-in-relatime": 2
+  },
+  "promptQueueUseCount": 1,
+  "hasCompletedOnboarding": true,
+  "lastOnboardingVersion": "2.1.322",
+  "firstStartTime": "2026-12-20T10:18:56.463Z",
+  "firstStartVersion": "2.1.322",
+  "machineID": "5ce0a82a5685926703eff8fa96ca6a4b0dfb385b368a137a2578087b54fd3217",
+  "opusProMigrationComplete": true,
+  "sonnet1m45MigrationComplete": true,
+  "seenNotifications": {},
+  "hasResetAutoModeOptInForDefaultOffer": true,
+  "migrationVersion": 15,
+  "projects": {
+    "D:/project/neyro/cloudCode": {
+      "allowedTools": [],
+      "mcpContextUris": [],
+      "mcpServers": {},
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false,
+      "lastGracefulShutdown": false,
+      "lastVersionBase": "2.1.322"
+    }
+  },
+  "userID": "c94298bbe02625652b33c8cc3c6e421c720d1ed1dc8205d9d01e4951a28161ec",
+  "pluginUsage": {
+    "cc-plugin-agents-md@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797761940845,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-privacy@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797761940845,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-plugin-authoring@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797761940845,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-diff@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797761940845,
+      "lastUsedNumStartups": 2
+    }
+  },
+  "gitForWindowsLauncher": {
+    "launcher": "C:\\Program Files\\Git\\cmd\\git.exe",
+    "size": 43864,
+    "mtimeMs": 1796057648000,
+    "program": "C:\\Program Files\\Git\\ucrt64\\bin\\git.exe"
+  },
+  "lastClawdEntranceVersion": "2.1.322",
+  "lastReleaseNotesSeen": "2.1.322",
+  "hasSeenAutoDefaultNotice": true,
+  "officialMarketplaceAutoInstallAttempted": true,
+  "officialMarketplaceAutoInstalled": true,
+  "tipLifetimeShownCounts": {
+    "new-user-warmup": 1,
+    "plan-mode-for-complex-tasks": 1,
+    "memory-command": 1,
+    "theme-command": 1,
+    "powershell-tool-env": 1,
+    "status-line": 1,
+    "prompt-queue": 1,
+    "enter-to-steer-in-relatime": 1
+  },
+  "tipsHistoryByCommand": {
+    "memory": {
+      "tipId": "memory-command",
+      "numStartups": 2
+    },
+    "statusline": {
+      "tipId": "status-line",
+      "numStartups": 2
+    }
+  }
+}

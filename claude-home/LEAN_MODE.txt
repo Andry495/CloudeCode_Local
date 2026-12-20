@@ -1,0 +1,4 @@
+﻿CloudCode LEAN profile for local hybrid GPU.
+ECC skills archived in skills-ecc-full/; commands in commands-ecc-full/.
+Active skills: cloudcode-continue, cloudcode-survey (+ project .claude/skills).
+Restore: powershell -File workspace\Apply-LeanClaudeHome.ps1 -Mode full

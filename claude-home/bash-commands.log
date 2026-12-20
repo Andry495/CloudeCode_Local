@@ -1,0 +1,22 @@
+[2026-12-12T12:18:40.703Z] ls "D:\project\Games\Modularis" 2>/dev/null || echo "DIR_NOT_FOUND"
+[2026-12-12T12:30:37.863Z] ls -la "D:\project\Games\Modularis/Builds" 2>/dev/null || echo "NO_BUILDS_DIR"
+[2026-12-14T20:18:15.089Z] ls "D:\project\Games\Modularis"
+[2026-12-14T20:20:33.247Z] ls -la "D:\project\Games\Modularis\assets"
+[2026-12-14T20:20:33.270Z] ls -la "D:\project\Games\Modularis\Unity"
+[2026-12-14T20:20:33.380Z] ls -la "D:\project\Games\Modularis\Modularis.Core"
+[2026-12-14T20:23:45.828Z] ls -la "D:/project/neyro/cloudCode/"
+[2026-12-14T20:28:11.708Z] cd D:/project/neyro/cloudCode && ls graphify-out/ 2>/dev/null || echo "graphify-out not found"
+[2026-12-14T20:28:11.716Z] cd D:/project/neyro/cloudCode && ls workspace/ 2>/dev/null || echo "workspace not found"
+[2026-12-14T20:36:46.160Z] ls -la
+[2026-12-14T20:37:07.578Z] cat ~/.claude/settings.json 2>/dev/null; echo "---"; cat .claude/settings.json 2>/dev/null; echo "---"; cat .claude/settings.local.json 2>/dev/null
+[2026-12-15T18:34:13.945Z] ls -la
+[2026-12-15T18:34:31.087Z] find . -maxdepth 3 -type f \( -name "*.go" -o -name "*.py" -o -name "*.rs" -o -name "*.cpp" -o -name "*.c" -o -name "*.h" -o -name "*.java" -o -name "*.kt" \) 2>/dev/null | head -50
+[2026-12-15T18:34:58.770Z] find workspace -type f 2>/dev/null | head -80
+[2026-12-15T19:33:28.678Z] ls -la "D:/project/neyro/cloudCode/"
+[2026-12-15T19:37:12.038Z] ls -la D:/project/neyro/cloudCode/runtime/llama-cuda/llama-server.exe 2>/dev/null || echo "llama-cuda not found"
+[2026-12-15T19:37:12.113Z] ls -la D:/project/neyro/cloudCode/runtime/llama-vulkan/llama-server.exe 2>/dev/null || echo "llama-vulkan not found"
+[2026-12-15T19:37:12.170Z] ls -la D:/project/neyro/cloudCode/models/ 2>/dev/null
+[2026-12-15T19:42:11.961Z] ls -la D:/project/neyro/cloudCode/Start-CloudCode.ps1 2>/dev/null && head -80 D:/project/neyro/cloudCode/Start-CloudCode.ps1
+[2026-12-15T19:42:11.986Z] ls -la D:/project/neyro/cloudCode/model.json 2>/dev/null && cat D:/project/neyro/cloudCode/model.json
+[2026-12-15T20:25:27.900Z] ls
+[2026-12-15T20:25:38.935Z] bin/ledger.cmd status --compact 2>/dev/null || echo "Ledger not available"

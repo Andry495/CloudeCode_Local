@@ -1,0 +1,67 @@
+{
+  "numStartups": 2,
+  "tipsHistory": {
+    "new-user-warmup": 2
+  },
+  "hasCompletedOnboarding": true,
+  "lastOnboardingVersion": "2.1.322",
+  "firstStartTime": "2026-12-20T11:19:07.121Z",
+  "firstStartVersion": "2.1.322",
+  "machineID": "71e97da572a226d2e1e45b86ae53999aa80641685d321ea0ca84d06c630c97cb",
+  "opusProMigrationComplete": true,
+  "sonnet1m45MigrationComplete": true,
+  "seenNotifications": {},
+  "hasResetAutoModeOptInForDefaultOffer": true,
+  "migrationVersion": 15,
+  "projects": {
+    "D:/project/neyro/cloudCode": {
+      "allowedTools": [],
+      "mcpContextUris": [],
+      "mcpServers": {},
+      "enabledMcpjsonServers": [],
+      "disabledMcpjsonServers": [],
+      "hasTrustDialogAccepted": true,
+      "hasClaudeMdExternalIncludesApproved": false,
+      "hasClaudeMdExternalIncludesWarningShown": false,
+      "lastGracefulShutdown": false,
+      "lastVersionBase": "2.1.322"
+    }
+  },
+  "userID": "29a84b17eba4c1c757db629de91d14a2903cbdd0399ee562f6218b0b7ed95993",
+  "pluginUsage": {
+    "cc-plugin-agents-md@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765555296,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-privacy@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765555296,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-plugin-authoring@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765555296,
+      "lastUsedNumStartups": 2
+    },
+    "cc-plugin-diff@builtin": {
+      "usageCount": 0,
+      "lastUsedAt": 1797765555296,
+      "lastUsedNumStartups": 2
+    }
+  },
+  "lastClawdEntranceVersion": "2.1.322",
+  "lastReleaseNotesSeen": "2.1.322",
+  "hasSeenAutoDefaultNotice": true,
+  "gitForWindowsLauncher": {
+    "launcher": "C:\\Program Files\\Git\\cmd\\git.exe",
+    "size": 43864,
+    "mtimeMs": 1796057648000,
+    "program": "C:\\Program Files\\Git\\ucrt64\\bin\\git.exe"
+  },
+  "officialMarketplaceAutoInstallAttempted": true,
+  "officialMarketplaceAutoInstalled": true,
+  "tipLifetimeShownCounts": {
+    "new-user-warmup": 1
+  }
+}
