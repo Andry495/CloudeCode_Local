@@ -33,6 +33,37 @@ $env:PRISMA_NODEENV_CACHE_DIR = Join-Path $Root 'runtime\prisma-nodeenv'
 $env:PRISMA_USE_GLOBAL_NODE = 'true'
 $QueryEngine = Join-Path $Root 'runtime\prisma-cache\binaries\5.17.0\393aa359c9ad4a4bb28630fb5613f9c281cde053\node_modules\prisma\query-engine-windows.exe'
 $SchemaEngine = Join-Path $Root 'runtime\prisma-cache\binaries\5.17.0\393aa359c9ad4a4bb28630fb5613f9c281cde053\node_modules\@prisma\engines\schema-engine-windows.exe'
+if (-not (Test-Path $QueryEngine)) {
+    $foundQuery = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'query-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($foundQuery) { $QueryEngine = $foundQuery.FullName }
+}
+if (-not (Test-Path $SchemaEngine)) {
+    $foundSchema = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'schema-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($foundSchema) { $SchemaEngine = $foundSchema.FullName }
+}
+if (Test-Path $QueryEngine) { $env:PRISMA_QUERY_ENGINE_BINARY = $QueryEngine }
+if (Test-Path $SchemaEngine) { $env:PRISMA_SCHEMA_ENGINE_BINARY = $SchemaEngine }
+
+& (Join-Path $Root 'Ensure-PortableRuntime.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Ensure-PortableRuntime failed' }
+
+$env:PATH = @(
+    (Join-Path $Root 'runtime\node'),
+    (Join-Path $Root 'runtime\python'),
+    (Join-Path $Root 'runtime\python\Scripts')
+) -join ';' + ';' + $env:PATH
+if (-not (Test-Path $QueryEngine)) {
+    $foundQuery = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'query-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($foundQuery) { $QueryEngine = $foundQuery.FullName }
+}
+if (-not (Test-Path $SchemaEngine)) {
+    $foundSchema = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'schema-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($foundSchema) { $SchemaEngine = $foundSchema.FullName }
+}
 if (Test-Path $QueryEngine) { $env:PRISMA_QUERY_ENGINE_BINARY = $QueryEngine }
 if (Test-Path $SchemaEngine) { $env:PRISMA_SCHEMA_ENGINE_BINARY = $SchemaEngine }
 
@@ -43,12 +74,12 @@ $Runner = Join-Path $LiteDir 'run_proxy_win.py'
 if (-not (Test-Path $Hook)) { throw "missing $Hook" }
 if (-not (Test-Path $Runner)) { throw "missing $Runner" }
 
+$prevImport = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 & $Python -c "import litellm" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Write-Host 'LiteLLM не найден в portable Python. Ставлю litellm[proxy]...'
-    & $Python -m pip install 'litellm[proxy]'
-    if ($LASTEXITCODE -ne 0) { throw 'pip install litellm[proxy] failed' }
-}
+$importCode = $LASTEXITCODE
+$ErrorActionPreference = $prevImport
+if ($importCode -ne 0) { throw 'LiteLLM не найден в runtime\python после доставки.' }
 
 $alias = [string]$Config.alias
 $apiKey = [string]$Config.apiKey
@@ -72,9 +103,13 @@ function Invoke-LiteSql([string]$Sql) {
     $tmp = Join-Path $env:TEMP 'cloudcode-gateway-query.sql'
     $utf8 = New-Object System.Text.UTF8Encoding $false
     [System.IO.File]::WriteAllText($tmp, $Sql, $utf8)
-    $out = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>$null
-    if ($LASTEXITCODE -ne 0) { return $null }
-    return @($out | Where-Object { $_ -and $_.Trim() })
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $out = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $prev
+    if ($code -ne 0) { return $null }
+    return @($out | ForEach-Object { "$_" } | Where-Object { $_ -and $_.Trim() -and ($_ -notmatch 'ERROR:') })
 }
 
 Write-Host "Шлюз LiteLLM: http://127.0.0.1:$port/"
@@ -181,11 +216,19 @@ $Prisma = Join-Path $Root 'runtime\python\Scripts\prisma.exe'
 $Schema = Join-Path $Root 'runtime\python\Lib\site-packages\litellm\proxy\schema.prisma'
 if (-not (Test-Path (Join-Path $Root 'runtime\python\Lib\site-packages\prisma\client.py'))) {
     Write-Host 'Генерирую Prisma client для админки...'
+    $env:PATH = (Join-Path $Root 'runtime\python\Scripts') + ';' + (Join-Path $Root 'runtime\python') + ';' + (Join-Path $Root 'runtime\node') + ';' + $env:PATH
+    $prevPrisma = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
     & $Prisma generate --schema $Schema
-    if ($LASTEXITCODE -ne 0) { throw "prisma generate failed: $LASTEXITCODE" }
+    $prismaCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevPrisma
+    if ($prismaCode -ne 0) { throw "prisma generate failed: $prismaCode" }
 }
 
 Set-Location $LiteDir
 $env:PYTHONPATH = $LiteDir
-& $Python $Runner --config $ConfigPath --port "$port" --host 127.0.0.1
+$listenHost = '127.0.0.1'
+if (Test-Path (Join-Path $Root 'runtime\listen-lan')) { $listenHost = '0.0.0.0' }
+Write-Host "LiteLLM слушает ${listenHost}:$port"
+& $Python $Runner --config $ConfigPath --port "$port" --host $listenHost
 exit $LASTEXITCODE

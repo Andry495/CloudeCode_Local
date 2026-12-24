@@ -64,16 +64,22 @@ function Get-KeyAliasPresent([string]$AliasName) {
     $tmp = Join-Path $env:TEMP 'cloudcode-key-alias.sql'
     $sql = 'SELECT 1 FROM "LiteLLM_VerificationToken" WHERE key_alias = ''' + $AliasName.Replace("'", "''") + ''' LIMIT 1;'
     [System.IO.File]::WriteAllText($tmp, $sql, [System.Text.UTF8Encoding]::new($false))
-    $rows = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>$null
-    return [bool](@($rows | Where-Object { $_ -and $_.Trim() }).Count)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $rows = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>&1
+    $ErrorActionPreference = $prev
+    return [bool](@($rows | ForEach-Object { "$_" } | Where-Object { $_ -and $_.Trim() -and ($_ -notmatch 'ERROR:') }).Count)
 }
 
 function Get-ConfigNames {
     $psql = Join-Path $Root 'runtime\postgres\bin\psql.exe'
     $tmp = Join-Path $env:TEMP 'cloudcode-config-names.sql'
     [System.IO.File]::WriteAllText($tmp, 'SELECT param_name FROM "LiteLLM_Config";', [System.Text.UTF8Encoding]::new($false))
-    $rows = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp
-    return @($rows | Where-Object { $_ -and $_.Trim() })
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $rows = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>&1
+    $ErrorActionPreference = $prev
+    return @($rows | ForEach-Object { "$_" } | Where-Object { $_ -and $_.Trim() -and ($_ -notmatch 'ERROR:') })
 }
 
 try {
@@ -144,13 +150,17 @@ if ($configNames -notcontains 'router_settings') {
             $current[$prop.Name] = $prop.Value
         }
     }
-    $missing = $false
+    $stale = $false
     foreach ($picker in $claudeAliases) {
-        if (-not $current.ContainsKey($picker)) { $missing = $true }
+        if (-not $current.ContainsKey($picker)) { $stale = $true; continue }
+        $entry = $current[$picker]
+        $target = $entry
+        if ($entry -isnot [string] -and $entry.model) { $target = [string]$entry.model }
+        if ([string]$target -ne $alias) { $stale = $true }
     }
-    if ($missing) {
+    if ($stale) {
         foreach ($picker in $claudeAliases) {
-            if (-not $current.ContainsKey($picker)) { $current[$picker] = $aliasMap[$picker] }
+            $current[$picker] = $aliasMap[$picker]
         }
         $update.router_settings = @{ model_group_alias = $current }
     }

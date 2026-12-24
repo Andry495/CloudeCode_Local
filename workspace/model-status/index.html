@@ -12,19 +12,35 @@
     background: #121418;
     color: #e7e4dc;
   }
-  main { max-width: 880px; margin: 0 auto; padding: 28px 20px 48px; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 20px 48px; }
   h1 { font-size: 22px; font-weight: 650; margin: 0 0 6px; }
   .sub { color: #9a958a; margin: 0 0 22px; }
   .status { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #2a2e36; }
   .status.busy { background: #1d4d34; color: #d8ffe8; }
   .status.wait { background: #2a2e36; }
   .status.bad { background: #5a2a28; color: #ffd8d4; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 18px; }
   .card { background: #1b1f27; border: 1px solid #2c313b; border-radius: 12px; padding: 14px 16px; }
   .card span { display: block; color: #9a958a; font-size: 13px; }
   .card strong { display: block; margin-top: 6px; font-size: 28px; font-weight: 650; letter-spacing: -0.03em; }
   .card em { font-style: normal; font-size: 14px; color: #c8c2b6; }
+  .chart { padding-bottom: 10px; }
+  .chart canvas { display: block; width: 100%; height: 92px; margin-top: 10px; }
   .note { margin-top: 22px; color: #9a958a; font-size: 14px; }
+  h2 { font-size: 16px; font-weight: 650; margin: 26px 0 10px; }
+  .log {
+    margin: 0;
+    max-height: 340px;
+    overflow: auto;
+    background: #0d0f13;
+    border: 1px solid #2c313b;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font: 12px/1.4 Consolas, "Cascadia Mono", monospace;
+    color: #d5d0c6;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 </style>
 </head>
 <body>
@@ -33,18 +49,63 @@
   <p class="sub" id="model">Жду ответ сервера</p>
   <div id="state" class="status wait">загрузка</div>
   <div class="grid">
-    <div class="card"><span>Скорость ответа</span><strong id="gen">—</strong><em>токенов в секунду</em></div>
-    <div class="card"><span>Скорость промпта</span><strong id="prompt">—</strong><em>токенов в секунду</em></div>
+    <div class="card chart"><span>Скорость ответа</span><strong id="gen">—</strong><em>токенов в секунду</em><canvas id="gen-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>Скорость промпта</span><strong id="prompt">—</strong><em>токенов в секунду</em><canvas id="prompt-chart" width="420" height="92"></canvas></div>
     <div class="card"><span>Сгенерировано</span><strong id="gen-total">—</strong><em>токенов за сессию</em></div>
     <div class="card"><span>Промпт</span><strong id="prompt-total">—</strong><em>токенов за сессию</em></div>
     <div class="card"><span>Сейчас в работе</span><strong id="busy">—</strong><em>запросов</em></div>
     <div class="card"><span>Контекст слота</span><strong id="ctx">—</strong><em id="ctx-sub">токенов</em></div>
   </div>
-  <p class="note" id="note">Цифры обновляются сами. Это только модель. Шлюз Claude открыт отдельно: <a id="gateway" href="__GATEWAY_URL__">__GATEWAY_URL__</a></p>
+  <h2>Нагрузка машины</h2>
+  <div class="grid">
+    <div class="card chart"><span>Видеокарта</span><strong id="gpu">—</strong><em id="gpu-sub">загрузка GPU</em><canvas id="gpu-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>Память видеокарты</span><strong id="vram">—</strong><em id="vram-sub">занято из всего</em><canvas id="vram-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>Процессор</span><strong id="cpu">—</strong><em>загрузка CPU</em><canvas id="cpu-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>Оперативная память</span><strong id="ram">—</strong><em id="ram-sub">занято из всего</em><canvas id="ram-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>Процесс модели</span><strong id="llama-ram">—</strong><em id="llama-sub">память llama-server</em><canvas id="llama-ram-chart" width="420" height="92"></canvas></div>
+    <div class="card chart"><span>CPU модели</span><strong id="llama-cpu">—</strong><em>доля процессора у llama-server</em><canvas id="llama-cpu-chart" width="420" height="92"></canvas></div>
+  </div>
+  <h2>Текущий лог</h2>
+  <pre class="log" id="log">Жду строки сервера</pre>
+  <p class="note" id="note">Графики хранят историю до суток и обновляются сами. Это только модель. Шлюз Claude открыт отдельно: <a id="gateway" href="__GATEWAY_URL__">__GATEWAY_URL__</a></p>
 </main>
 <script>
 const key = __API_KEY_JSON__;
 const headers = key ? { Authorization: "Bearer " + key } : {};
+const DAY_MS = 24 * 60 * 60 * 1000;
+const series = {
+  gen: { t: [], v: [] },
+  prompt: { t: [], v: [] },
+  gpu: { t: [], v: [] },
+  vram: { t: [], v: [] },
+  cpu: { t: [], v: [] },
+  ram: { t: [], v: [] },
+  llamaRam: { t: [], v: [] },
+  llamaCpu: { t: [], v: [] }
+};
+const caps = {
+  gen: 10,
+  prompt: 10,
+  gpu: 100,
+  vram: 8,
+  cpu: 100,
+  ram: 16,
+  llamaRam: 16,
+  llamaCpu: 100
+};
+let lastSlot = { task: null, processed: 0, decoded: 0, at: 0 };
+
+function slotNext(slot) {
+  if (!slot) return null;
+  return Array.isArray(slot.next_token) ? slot.next_token[0] : slot.next_token;
+}
+
+function slotRate(current, previous, dt) {
+  if (dt <= 0.2) return null;
+  const delta = Number(current) - Number(previous);
+  if (!Number.isFinite(delta) || delta < 0) return null;
+  return delta / dt;
+}
 
 function text(id, value) {
   document.getElementById(id).textContent = value;
@@ -70,20 +131,233 @@ function fmt(n, digits) {
   return n.toLocaleString("ru-RU", { maximumFractionDigits: digits });
 }
 
+function pct(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+  return Math.round(Number(n)).toLocaleString("ru-RU") + "%";
+}
+
+function gbFromMiB(n) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return null;
+  return Number(n) / 1024;
+}
+
+function trimSeries(name, now) {
+  const item = series[name];
+  const cut = now - DAY_MS;
+  let drop = 0;
+  while (drop < item.t.length && item.t[drop] < cut) drop++;
+  if (drop > 0) {
+    item.t.splice(0, drop);
+    item.v.splice(0, drop);
+  }
+}
+
+function pushPoint(name, value, stamp) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return;
+  const item = series[name];
+  let t = stamp || Date.now();
+  if (item.t.length && t < item.t[item.t.length - 1]) {
+    if (stamp) return;
+    t = item.t[item.t.length - 1] + 1;
+  }
+  if (item.t.length && t === item.t[item.t.length - 1]) {
+    item.v[item.v.length - 1] = Number(value);
+    return;
+  }
+  item.t.push(t);
+  item.v.push(Number(value));
+  trimSeries(name, t);
+}
+
+function sampleForDraw(item, width) {
+  const times = item.t;
+  const values = item.v;
+  if (values.length <= width || width < 2) return { t: times, v: values };
+  const outT = [];
+  const outV = [];
+  const bucket = values.length / width;
+  for (let x = 0; x < width; x++) {
+    const start = Math.floor(x * bucket);
+    const end = Math.min(values.length, Math.floor((x + 1) * bucket));
+    let max = values[start];
+    let stamp = times[start];
+    for (let i = start + 1; i < end; i++) {
+      if (values[i] > max) {
+        max = values[i];
+        stamp = times[i];
+      }
+    }
+    outT.push(stamp);
+    outV.push(max);
+  }
+  return { t: outT, v: outV };
+}
+
+function drawChart(canvasId, name, color) {
+  const canvas = document.getElementById(canvasId);
+  if (!canvas) return;
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth || 420;
+  const height = canvas.clientHeight || 92;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#12151b";
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = "#2c313b";
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const y = Math.round((height * i) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+  const drawn = sampleForDraw(series[name], Math.max(2, Math.floor(width)));
+  const values = drawn.v;
+  const times = drawn.t;
+  if (!values.length) return;
+  let max = caps[name] || 1;
+  for (let i = 0; i < series[name].v.length; i++) {
+    if (series[name].v[i] > max) max = series[name].v[i];
+  }
+  if (max <= 0) max = 1;
+  const t0 = times[0];
+  const span = Math.max(1, times[times.length - 1] - t0);
+  ctx.beginPath();
+  for (let i = 0; i < values.length; i++) {
+    const x = values.length === 1 ? 0 : ((times[i] - t0) / span) * width;
+    const y = height - 4 - ((values[i] / max) * (height - 8));
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.lineTo(width, height);
+  ctx.lineTo(0, height);
+  ctx.closePath();
+  ctx.fillStyle = color + "33";
+  ctx.fill();
+}
+
+function drawAll() {
+  drawChart("gen-chart", "gen", "#7dcea0");
+  drawChart("prompt-chart", "prompt", "#7fb3d5");
+  drawChart("gpu-chart", "gpu", "#f0b45a");
+  drawChart("vram-chart", "vram", "#e08a4c");
+  drawChart("cpu-chart", "cpu", "#c39bd3");
+  drawChart("ram-chart", "ram", "#85c1e9");
+  drawChart("llama-ram-chart", "llamaRam", "#76d7c4");
+  drawChart("llama-cpu-chart", "llamaCpu", "#f5b7b1");
+}
+
+function paintLog(textValue) {
+  const box = document.getElementById("log");
+  const stick = (box.scrollHeight - box.scrollTop - box.clientHeight) < 40;
+  box.textContent = textValue || "Пока нет строк.";
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+
+async function readLog() {
+  try {
+    const res = await fetch("/server.log?ts=" + Date.now(), { cache: "no-store", headers: headers });
+    if (!res.ok) {
+      paintLog("Лог сервера пока недоступен.");
+      return;
+    }
+    const raw = (await res.text()).replace(/\u001b\[[0-9;]*m/g, "");
+    const lines = raw.replace(/\r/g, "").split("\n").filter((line) => line.length);
+    paintLog(lines.slice(-80).join("\n"));
+  } catch (err) {
+    paintLog("Не удалось прочитать лог сервера.");
+  }
+}
+
+async function readHistory() {
+  try {
+    const res = await fetch("/history.jsonl?ts=" + Date.now(), { cache: "no-store", headers: headers });
+    if (!res.ok) return;
+    const raw = await res.text();
+    const now = Date.now();
+    const lines = raw.replace(/\r/g, "").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue;
+      let row = null;
+      try { row = JSON.parse(lines[i]); } catch (err) { row = null; }
+      if (!row || row.t == null || now - Number(row.t) > DAY_MS) continue;
+      const stamp = Number(row.t);
+      pushPoint("gen", row.gen, stamp);
+      pushPoint("prompt", row.prompt, stamp);
+      pushPoint("gpu", row.gpu, stamp);
+      pushPoint("vram", row.vram, stamp);
+      pushPoint("cpu", row.cpu, stamp);
+      pushPoint("ram", row.ram, stamp);
+      pushPoint("llamaRam", row.llamaRam, stamp);
+      pushPoint("llamaCpu", row.llamaCpu, stamp);
+    }
+  } catch (err) {
+    /* история графиков подтянется со следующих живых точек */
+  }
+}
+
+async function readHost() {
+  try {
+    const res = await fetch("/host.json?ts=" + Date.now(), { cache: "no-store", headers: headers });
+    if (!res.ok) return;
+    const host = await res.json();
+    text("gpu", pct(host.gpuPercent));
+    document.getElementById("gpu-sub").textContent = host.gpuName
+      ? (host.gpuName + (host.gpuTempC != null ? (", " + Math.round(host.gpuTempC) + " °C") : "") + (host.gpuPowerW != null ? (", " + Math.round(host.gpuPowerW) + " Вт") : ""))
+      : "загрузка GPU";
+    const vramUsed = gbFromMiB(host.gpuMemUsedMiB);
+    const vramTotal = gbFromMiB(host.gpuMemTotalMiB);
+    if (vramUsed != null && vramTotal != null) {
+      text("vram", fmt(vramUsed, 1) + " / " + fmt(vramTotal, 1));
+      document.getElementById("vram-sub").textContent = "ГБ занято из всего";
+      caps.vram = vramTotal;
+    }
+    text("cpu", pct(host.cpuPercent));
+    if (host.ramUsedGb != null && host.ramTotalGb != null) {
+      text("ram", fmt(host.ramUsedGb, 1) + " / " + fmt(host.ramTotalGb, 1));
+      document.getElementById("ram-sub").textContent = "ГБ занято из всего";
+      caps.ram = Number(host.ramTotalGb);
+      caps.llamaRam = Number(host.ramTotalGb);
+    }
+    text("llama-ram", host.llamaRamGb != null ? fmt(host.llamaRamGb, 1) : "—");
+    document.getElementById("llama-sub").textContent = "ГБ у llama-server";
+    text("llama-cpu", pct(host.llamaCpuPercent));
+    pushPoint("gpu", host.gpuPercent);
+    pushPoint("vram", vramUsed);
+    pushPoint("cpu", host.cpuPercent);
+    pushPoint("ram", host.ramUsedGb);
+    pushPoint("llamaRam", host.llamaRamGb);
+    pushPoint("llamaCpu", host.llamaCpuPercent);
+  } catch (err) {
+    /* нагрузка необязательна для статуса модели */
+  }
+}
+
 async function tick() {
   const state = document.getElementById("state");
+  await readLog();
+  await readHost();
   try {
     const health = await fetch("/health");
     if (health.status === 503) {
       state.className = "status wait";
       state.textContent = "модель загружается";
       text("model", "Файл ещё читается в память. Первая загрузка занимает несколько минут.");
+      drawAll();
       return;
     }
   } catch (err) {
     state.className = "status bad";
     state.textContent = "нет связи";
     text("model", "Сервер модели не отвечает.");
+    drawAll();
     return;
   }
 
@@ -101,17 +375,11 @@ async function tick() {
   }
 
   const metrics = await metricsRes.text();
-  const genSpeed = gauge(metrics, "llamacpp:predicted_tokens_seconds");
-  const promptSpeed = gauge(metrics, "llamacpp:prompt_tokens_seconds");
+  let genSpeed = gauge(metrics, "llamacpp:predicted_tokens_seconds");
+  let promptSpeed = gauge(metrics, "llamacpp:prompt_tokens_seconds");
   const genTotal = gauge(metrics, "llamacpp:tokens_predicted_total");
   const promptTotal = gauge(metrics, "llamacpp:prompt_tokens_total");
   const busy = gauge(metrics, "llamacpp:requests_processing");
-
-  text("gen", fmt(genSpeed, 1));
-  text("prompt", fmt(promptSpeed, 1));
-  text("gen-total", fmt(genTotal, 0));
-  text("prompt-total", fmt(promptTotal, 0));
-  text("busy", fmt(busy, 0));
 
   let slot = null;
   try {
@@ -123,12 +391,10 @@ async function tick() {
     slot = null;
   }
 
+  const next = slotNext(slot);
+  const decoded = next && next.n_decoded;
+  const processed = slot && slot.n_prompt_tokens_processed;
   if (slot) {
-    const decoded = slot.next_token && slot.next_token.n_decoded;
-    const live = slot.timings && slot.timings.predicted_per_second;
-    if (live) text("gen", fmt(live, 1));
-    const promptLive = slot.timings && slot.timings.prompt_per_second;
-    if (promptLive) text("prompt", fmt(promptLive, 1));
     text("ctx", fmt(slot.n_ctx, 0));
     document.getElementById("ctx-sub").textContent = decoded ? ("окно, в ответе " + fmt(decoded, 0)) : "окно контекста";
     state.className = slot.is_processing ? "status busy" : "status wait";
@@ -138,6 +404,34 @@ async function tick() {
     state.textContent = busy ? "считает ответ" : "ждёт запрос";
   }
 
+  const now = Date.now();
+  const processing = !!(slot && slot.is_processing);
+  const task = slot ? slot.id_task : null;
+  if (processing && lastSlot.task === task && lastSlot.at) {
+    const dt = (now - lastSlot.at) / 1000;
+    const genLive = slotRate(decoded || 0, lastSlot.decoded, dt);
+    const promptLive = slotRate(processed || 0, lastSlot.processed, dt);
+    if (genLive != null) genSpeed = genLive;
+    if (promptLive != null) promptSpeed = promptLive;
+  } else if (!processing) {
+    genSpeed = 0;
+    promptSpeed = 0;
+  }
+  lastSlot = {
+    task: task,
+    processed: processed || 0,
+    decoded: decoded || 0,
+    at: now
+  };
+
+  text("gen", fmt(genSpeed, 1));
+  text("prompt", fmt(promptSpeed, 1));
+  text("gen-total", fmt(genTotal, 0));
+  text("prompt-total", fmt(promptTotal, 0));
+  text("busy", fmt(busy, 0));
+  pushPoint("gen", genSpeed == null ? 0 : genSpeed);
+  pushPoint("prompt", promptSpeed == null ? 0 : promptSpeed);
+
   try {
     const props = await propsRes.json();
     const alias = props.model_alias || props.model_path || props.default_generation_settings && props.default_generation_settings.model || "";
@@ -145,13 +439,18 @@ async function tick() {
   } catch (err) {
     /* props необязательны для цифр */
   }
+  drawAll();
 }
 
 async function loop() {
   const ok = await tick();
   setTimeout(loop, ok === false ? 15000 : 2000);
 }
-loop();
+window.addEventListener("resize", drawAll);
+readHistory().then(() => {
+  drawAll();
+  loop();
+});
 </script>
 </body>
 </html>

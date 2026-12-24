@@ -2,12 +2,14 @@
 
 ## Что за веса
 
-- **Qwen3.6-35B-A3B Uncensored**, вариант **HauhauCS Aggressive**, квант **IQ4_XS**
-- Файл в `models/` (см. `model.json` → `file`)
+При старте `Select-LocalModel.ps1` смотрит RAM, VRAM и число потоков CPU и выбирает GGUF из `models/` по `models.catalog.json`. Итог пишется в `model.json` и `runtime\model-choice.json`.
+
+- На машине с дискретной картой от 6 ГБ и RAM от 24 ГБ берётся **Qwen3.6-35B-A3B Uncensored**, вариант **HauhauCS Aggressive**, квант **IQ4_XS**
+- На ноутбуке без дискретной карты берётся меньшая coder-модель, которая помещается в RAM. Для 4–8 потоков потолок — 7B
 - Abliterated: направление отказа вырезано из весов
 - Режим «размышления» (thinking) у таких весов сломан → **специально выключен**, иначе ответ уходит в пустой thinking и агент его не видит
 
-Alias для клиентов: `qwen3.6-35b-a3b-uncensored` (`model.json`).
+Alias для клиентов пишется в `model.json` после выбора.
 
 ## Порты
 
@@ -42,7 +44,7 @@ Alias для клиентов: `qwen3.6-35b-a3b-uncensored` (`model.json`).
 - `-t`/`-tb`, `-b`/`-ub` из плана
 - temp / top_p / top_k из `model.json`
 
-Страница модели: http://127.0.0.1:8081/
+Страница модели: http://127.0.0.1:8081/. На ней видны графики скорости и нагрузки CPU/RAM/видеокарты, занятость слота и хвост текущего лога. `Write-HostLoad.ps1` пишет `runtime\model-page\host.json` и историю графиков `runtime\model-page\history.jsonl`. История хранится до суток. Если есть `runtime\listen-lan`, llama слушает сеть и страница доступна как `http://имя-пк:8081/`. На текущем хосте это http://idea2:8081/. Разбор страницы и клиентского запуска: [remote.md](remote.md).
 
 ## Цензура / стиль ответа
 

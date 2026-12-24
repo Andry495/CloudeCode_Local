@@ -36,8 +36,8 @@ flowchart TB
 
 | Кто | Куда | Зачем |
 |---|---|---|
-| Claude Code | `http://127.0.0.1:8080` `/v1/messages` | Единственный адрес агента |
-| Cline CLI | `http://127.0.0.1:8080/v1` | Тот же шлюз, OpenAI-формат |
+| Claude Code | `http://127.0.0.1:8080` `/v1/messages` | Единственный адрес агента. С клиентским `route.json` — `http://<gatewayHost>:8080` |
+| Cline CLI | `http://127.0.0.1:8080/v1` | Тот же шлюз, OpenAI-формат. На клиенте — хост из `route.json` |
 | Человек | `http://127.0.0.1:8080/ui` | Модели, ключи агентов, журналы |
 | LiteLLM | `http://127.0.0.1:8081/v1` | Локальная модель |
 | LiteLLM | URL сетевой модели или официальный API | Бэкенд с ключом провайдера |
@@ -68,11 +68,13 @@ flowchart TB
 
 ## Окна процессов
 
-`Start-CloudCode.ps1` поднимает:
+`Start-CloudCode.ps1` без клиентского `route.json` поднимает:
 
 1. Окно модели (`serve-model.ps1`)
 2. Окно LiteLLM (`serve-gateway.ps1`), portable PostgreSQL и админку `/ui`
 3. В текущем окне — Claude Code или Cline CLI
+
+На хосте модель и шлюз можно поднять отдельно: `Start-ModelHost.bat`, затем `Start-LiteLLMHost.bat`. На клиенте с `route.json` лаунчер открывает только агента.
 
 Браузерный шлюз, когда будет переписан, поднимается отдельно. Его падение не должно уводить агента мимо LiteLLM: локальная модель остаётся доступна через `:8080`.
 
@@ -81,6 +83,7 @@ flowchart TB
 - Шлюз: http://127.0.0.1:8080/health/liveliness — процесс жив, ответ `I'm alive!`.
 - Админка: http://127.0.0.1:8080/ui — логин `admin`, пароль из `model.json`.
 - База админки: `127.0.0.1:5433`.
-- Модель: http://127.0.0.1:8081/.
+- Модель: http://127.0.0.1:8081/. При `runtime\listen-lan` страница модели слушает сеть на порту 8081.
+- На странице модели графики скорости и нагрузки, текущий лог. История графиков хранится сутки в `runtime\model-page\history.jsonl`.
 
-Подробнее: [gateway.md](gateway.md), [browser-gateway.md](browser-gateway.md), [admin.md](admin.md).
+Подробнее: [gateway.md](gateway.md), [browser-gateway.md](browser-gateway.md), [admin.md](admin.md), [remote.md](remote.md).

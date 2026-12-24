@@ -8,6 +8,10 @@ $Port = 5433
 $Log = Join-Path $Data 'postgres.log'
 
 if (-not (Test-Path (Join-Path $PgBin 'pg_ctl.exe'))) {
+    & (Join-Path $Root 'Ensure-PortableRuntime.ps1')
+    if ($LASTEXITCODE -ne 0) { throw 'Ensure-PortableRuntime failed' }
+}
+if (-not (Test-Path (Join-Path $PgBin 'pg_ctl.exe'))) {
     throw "PostgreSQL не найден в runtime\postgres. Нужны бинарники EDB в этой папке."
 }
 

@@ -2,7 +2,7 @@
 
 Админка: [http://127.0.0.1:8080/ui](http://127.0.0.1:8080/ui). Логин `admin`. Пароль — `apiKey` из `model.json`, обычно `sk-local`.
 
-Корень [http://127.0.0.1:8080/](http://127.0.0.1:8080/) — справка API, не админка. Страница модели остаётся на [http://127.0.0.1:8081/](http://127.0.0.1:8081/).
+Корень [http://127.0.0.1:8080/](http://127.0.0.1:8080/) — справка API, не админка. Страница модели остаётся на [http://127.0.0.1:8081/](http://127.0.0.1:8081/). При `runtime\listen-lan` админка открывается как `http://имя-пк:8080/ui`, страница модели — как `http://имя-пк:8081/`. На idea2: http://idea2:8080/ui и http://idea2:8081/.
 
 ## Что поднимает батник
 
@@ -15,7 +15,7 @@
 3. Берёт UI из `workspace/litellm/ui` через `LITELLM_UI_PATH`.
 4. Запускает LiteLLM через `workspace/litellm/run_proxy_win.py`.
 
-Системный PostgreSQL, служба Windows и `C:\Program Files\PostgreSQL` не нужны.
+Системный PostgreSQL, служба Windows и `C:\Program Files\PostgreSQL` не нужны. Если `runtime\postgres` пуст, `Ensure-PortableRuntime.ps1` скачивает бинарники EDB в эту папку.
 
 Батники вызывают `Start-CloudCode.ps1` и `serve-gateway.ps1`. Старые `Start-CloudCodeAdmin.ps1` и `serve-gateway-admin.ps1` поднимают тот же шлюз.
 

@@ -4,9 +4,16 @@
 cloudCode/
 ├── Start-CloudCode.bat / .ps1      # ярлык Claude
 ├── Start-Cline.bat                 # ярлык Cline
+├── Start-ModelHost.bat             # только модель
+├── Start-LiteLLMHost.bat           # только LiteLLM
+├── route.json                      # только на клиенте, в git не входит
+├── route.json.example              # образец клиентского маршрута
 ├── Start-CloudCode-Web.*           # прежний chat-bridge, мимо LiteLLM; в новой схеме не используется
 ├── serve-model.ps1                 # llama :8081
 ├── serve-gateway.ps1               # шлюз :8080 и админка /ui
+├── Ensure-PortableRuntime.ps1      # доставка Node, Python-пакетов, PostgreSQL в runtime\
+├── Select-LocalModel.ps1           # выбор GGUF под RAM, VRAM и CPU
+├── models.catalog.json             # пороги железа для файлов в models\
 ├── Ensure-LiteLLMAdmin.ps1         # модели и ключи Claude/Cline в LiteLLM
 ├── serve-postgres.ps1              # portable PostgreSQL :5433
 ├── serve-bridge.ps1                # прежний chat-bridge
@@ -23,7 +30,7 @@ cloudCode/
 │   ├── litellm/                    # callback, config.generated.yaml, UI админки, run_proxy_win.py
 │   ├── anthropic-gateway/          # старый gateway.py, больше не слушает 8080
 │   ├── chat-bridge/                # прежний Anthropic-мост на :8090
-│   ├── model-status/
+│   ├── model-status/               # страница модели, сборщик нагрузки и истории графиков
 │   └── skill-catalog/
 ├── claude-home/                    # CLAUDE_CONFIG_DIR (не ~/.claude)
 │   ├── settings.json / settings.local.json
@@ -37,6 +44,8 @@ cloudCode/
 │   ├── cline / cline-home
 │   ├── postgres / postgres-data    # portable PostgreSQL админки
 │   ├── prisma-cache                # query engine и schema engine
+│   ├── listen-lan                  # если файл есть, 8080 и 8081 слушаются в LAN
+│   ├── model-page/                 # страница, лог, host.json, history.jsonl
 │   └── model-profile.json          # пишется при старте
 ├── models/                         # GGUF
 ├── ecc/                            # Everything Claude Code (агенты, MCP-каталог)
@@ -62,3 +71,5 @@ cloudCode/
 - `CLAUDE_CONFIG_DIR` → `claude-home`.
 - `CLINE_DIR` → `runtime\cline-home`.
 - После копирования на другой ПК `Start-CloudCode` сам чинит старые абсолютные пути (`.install-root`).
+- Если в `runtime\` нет Node, pip, LiteLLM или PostgreSQL, `Start-CloudCode` вызывает `Ensure-PortableRuntime.ps1` и кладёт их в эту же папку.
+- Перед стартом модели `Select-LocalModel.ps1` выбирает GGUF из `models/` под RAM, VRAM и CPU.

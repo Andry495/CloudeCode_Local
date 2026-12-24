@@ -2,7 +2,7 @@
 
 Запуск Claude: двойной щелчок по `Start-CloudCode.bat`. Запуск Cline: `Start-Cline.bat`.
 
-Сборка лежит целиком здесь. На другом Windows 64-bit достаточно скопировать папку и снова запустить батник. Node, Python, Claude и Ollama в систему ставить не нужно. После копирования скрипт сам переписывает старые пути.
+Сборка лежит целиком здесь. На другом Windows 64-bit достаточно скопировать папку и снова запустить батник. Node, Python, Claude и Ollama в систему ставить не нужно. После копирования скрипт сам переписывает старые пути. Если в `runtime\` нет Node, LiteLLM или PostgreSQL, первый запуск скачает их в папку проекта.
 
 Репозиторий: [Andry495/CloudeCode_Local](https://github.com/Andry495/CloudeCode_Local). В git лежит исходный набор. Веса `models/` и бинарники `runtime/` копируются вместе с папкой и в репозиторий не входят.
 
@@ -42,6 +42,7 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 | [Cursor](docs/cursor.md) | Отдельная модель в Cursor и условие публичного адреса |
 | [Браузерный шлюз](docs/browser-gateway.md) | Страницы чатов как upstream LiteLLM |
 | [Запуск и скрипты](docs/launch.md) | Лаунчеры, `model.json`, env |
+| [Хост и клиент](docs/remote.md) | idea2, `route.json`, LAN, страница модели |
 | [Агенты](docs/agents.md) | Claude / Cline / Grok |
 | [Контекст между сессиями](docs/continuity.md) | ledger, хуки, скилы |
 | [Модель](docs/model.md) | VRAM/RAM, Vulkan/CUDA |
@@ -55,7 +56,8 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 
 ## Кратко
 
-- **Модель** http://127.0.0.1:8081/ и **шлюз** http://127.0.0.1:8080/ — два окна. Агенты ходят только в шлюз.
+- **Модель** http://127.0.0.1:8081/ и **шлюз** http://127.0.0.1:8080/ — два окна. Агенты ходят только в шлюз. При `runtime\listen-lan` оба адреса открываются по имени ПК в сети. На хосте idea2 это http://idea2:8081/ и http://idea2:8080/. Страница модели показывает графики нагрузки и хранит их до суток.
+- Клиентский ПК кладёт `route.json` и запускает только агента. Модель и LiteLLM остаются на хосте. Образец: `route.json.example`.
 - Claude → Anthropic API LiteLLM. Cline CLI → OpenAI Compatible `http://127.0.0.1:8080/v1`. IDE в поставку не входит.
 - Админка LiteLLM: `/ui`. База — portable PostgreSQL на `5433`. Ключи агентов выдаёт сам запуск: `cloudcode-claude` и `cloudcode-cline`.
 - Официальный API провайдера добавляется в LiteLLM. Пароль страницы чата в LiteLLM не кладётся.

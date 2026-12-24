@@ -2,6 +2,11 @@ models/
 runtime/
 downloads/
 graphify-out/
+cache/
+config/
+data/
+work/
+route.json
 claude-home/session-data/
 claude-home/sessions/
 claude-home/projects/

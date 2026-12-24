@@ -3,6 +3,8 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $Root
 
 $Config = Get-Content (Join-Path $Root 'model.json') -Raw | ConvertFrom-Json
+& (Join-Path $Root 'Ensure-PortableRuntime.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Ensure-PortableRuntime failed' }
 & (Join-Path $Root 'serve-postgres.ps1')
 
 $env:PATH = @(

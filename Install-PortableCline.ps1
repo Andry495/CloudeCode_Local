@@ -13,14 +13,37 @@ $NodeExe = Join-Path $NodeDir 'node.exe'
 $NpmCmd = Join-Path $NodeDir 'npm.cmd'
 $NpmCache = Join-Path $Root 'downloads\npm-cache'
 
+function Get-RouteInfo {
+    $info = @{ GatewayHost = '127.0.0.1'; RemoteRoot = '' }
+    $routePath = Join-Path $Root 'route.json'
+    if (Test-Path -LiteralPath $routePath) {
+        try {
+            $route = Get-Content -LiteralPath $routePath -Raw | ConvertFrom-Json
+            if ($route.gatewayHost) { $info.GatewayHost = [string]$route.gatewayHost }
+            if ($route.remoteRoot) { $info.RemoteRoot = [string]$route.remoteRoot }
+        } catch {}
+    }
+    return $info
+}
+
 function Get-ModelConfig {
-    return Get-Content (Join-Path $Root 'model.json') -Raw | ConvertFrom-Json
+    $route = Get-RouteInfo
+    $cfgPath = Join-Path $Root 'model.json'
+    if ($route.RemoteRoot -and (Test-Path -LiteralPath (Join-Path $route.RemoteRoot 'model.json'))) {
+        $cfgPath = Join-Path $route.RemoteRoot 'model.json'
+    }
+    return Get-Content -LiteralPath $cfgPath -Raw | ConvertFrom-Json
 }
 
 function Write-ClineProviderConfig {
     $Config = Get-ModelConfig
+    $route = Get-RouteInfo
     $agentKey = [string]$Config.apiKey
     $keyFile = Join-Path $Root 'runtime\litellm-agent-keys.json'
+    if ($route.RemoteRoot) {
+        $remoteKeys = Join-Path $route.RemoteRoot 'runtime\litellm-agent-keys.json'
+        if (Test-Path -LiteralPath $remoteKeys) { $keyFile = $remoteKeys }
+    }
     if (Test-Path $keyFile) {
         try {
             $saved = Get-Content $keyFile -Raw | ConvertFrom-Json
@@ -32,12 +55,18 @@ function Write-ClineProviderConfig {
         $ClaudeContext = [int]$Config.claudeContext
     }
     $planPath = Join-Path $Root 'runtime\model-profile.json'
+    if ($route.RemoteRoot) {
+        $remotePlan = Join-Path $route.RemoteRoot 'runtime\model-profile.json'
+        if (Test-Path -LiteralPath $remotePlan) { $planPath = $remotePlan }
+    }
     if (Test-Path $planPath) {
         try {
             $plan = Get-Content $planPath -Raw | ConvertFrom-Json
             if ($plan.ClaudeContext) { $ClaudeContext = [int]$plan.ClaudeContext }
         } catch {}
     }
+    $gatewayHost = [string]$route.GatewayHost
+    if (-not $gatewayHost) { $gatewayHost = '127.0.0.1' }
     $settingsDir = Join-Path $ClineHome 'data\settings'
     New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
     $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
@@ -51,7 +80,7 @@ function Write-ClineProviderConfig {
                     provider = 'openai-compatible'
                     client = 'openai-compatible'
                     protocol = 'openai-chat'
-                    baseUrl = "http://127.0.0.1:$($Config.port)/v1"
+                    baseUrl = "http://${gatewayHost}:$($Config.port)/v1"
                     apiKey = $agentKey
                     model = $Config.alias
                     contextWindow = $ClaudeContext

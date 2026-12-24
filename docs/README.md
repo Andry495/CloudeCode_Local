@@ -11,6 +11,7 @@
 | [gateway.md](gateway.md) | LiteLLM: вход агентов, keepalive, окно 32k |
 | [browser-gateway.md](browser-gateway.md) | Браузерный шлюз как upstream, не вход агента |
 | [launch.md](launch.md) | Лаунчеры, скрипты, `model.json` |
+| [remote.md](remote.md) | Хост модели, клиентский `route.json`, LAN и страница модели |
 | [agents.md](agents.md) | Claude / Cline / Grok |
 | [cursor.md](cursor.md) | Как направить Cursor и терминальный grok на LiteLLM |
 | [continuity.md](continuity.md) | SQLite ledger и хуки |

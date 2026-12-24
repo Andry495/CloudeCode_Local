@@ -4,10 +4,16 @@
 
 | Файл | Назначение |
 |---|---|
-| `Start-CloudCode.bat` / `.ps1` | Claude Code: модель + шлюз + агент. Без аргумента bat стартует Claude |
-| `Start-Cline.bat` | Cline CLI: модель + шлюз + агент |
+| `Start-CloudCode.bat` / `.ps1` | Claude Code. Без `route.json` поднимает модель и шлюз, затем агента. С `route.json` на другой хост стартует только агент |
+| `Start-Cline.bat` | Cline CLI. С `route.json` тоже только агент, шлюз берётся с `gatewayHost` |
+| `Start-ModelHost.bat` | Только модель на этом ПК. На idea2 — ярлык нейросети. При `runtime\listen-lan` страница модели слушает порт 8081 в сети |
+| `Start-LiteLLMHost.bat` | Только LiteLLM. Сначала должна отвечать модель. Если есть `runtime\listen-lan`, шлюз слушает сеть |
+| `route.json` | Только на клиенте. `gatewayHost`, `remoteRoot`, `port`. Образец: `route.json.example` |
+| `runtime\listen-lan` | Пустой файл на хосте: llama и LiteLLM слушают все интерфейсы |
 | `Start-CloudCode-Web.bat` / `.ps1` | Прежний chat-bridge. Уводит Claude на `:8090` мимо LiteLLM. В новой схеме не используется |
 | `serve-model.ps1` | Только llama-server на `modelPort` |
+| `Ensure-PortableRuntime.ps1` | Если нет Node, pip, LiteLLM, graphify или PostgreSQL — скачивает их в `runtime\` этой папки |
+| `Select-LocalModel.ps1` | Выбирает GGUF из `models/` под RAM, VRAM и CPU и пишет `model.json` |
 | `serve-postgres.ps1` | Portable PostgreSQL на `127.0.0.1:5433` из `runtime/postgres` |
 | `serve-gateway.ps1` | LiteLLM на `port` → llama `modelPort`, админка `/ui`, PostgreSQL и Prisma из папки проекта |
 | `serve-bridge.ps1` | Прежний chat-bridge, не вход агентов |
@@ -48,12 +54,14 @@ Start-Cline.bat
 ## Что делает Start-CloudCode.ps1
 
 1. Чинит пути после копирования папки.
-2. Поднимает PATH к `runtime\node`, `bin\` (graphify, MCP).
-3. Ставит `CLAUDE_CONFIG_DIR` → `claude-home` (не `~/.claude`).
-4. Запускает модель и шлюз в отдельных окнах. Шлюз поднимает portable PostgreSQL и админку `/ui`. Лаунчер ждёт `/health/liveliness` и `/ui`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline и при необходимости перезапускает шлюз, чтобы модели читались из базы.
-5. Печатает путь к `workspace\agent-memory\PROGRESS.md` и блок «Следующий шаг».
-6. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts.
-7. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://127.0.0.1:8080/v1`.
+2. Вызывает `Ensure-PortableRuntime.ps1`: недостающие Node, pip, LiteLLM, graphify и PostgreSQL кладутся в `runtime\`.
+3. Вызывает `Select-LocalModel.ps1`: модель выбирается под железо этого ПК.
+5. Поднимает PATH к `runtime\node`, `bin\` (graphify, MCP).
+6. Ставит `CLAUDE_CONFIG_DIR` → `claude-home` (не `~/.claude`).
+7. Запускает модель и шлюз в отдельных окнах. Шлюз поднимает portable PostgreSQL и админку `/ui`. Лаунчер ждёт `/health/liveliness` и `/ui`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline и при необходимости перезапускает шлюз, чтобы модели читались из базы.
+8. Печатает путь к `workspace\agent-memory\PROGRESS.md` и блок «Следующий шаг».
+9. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts.
+10. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://127.0.0.1:8080/v1`.
 
 ## Portable Cline
 
@@ -79,3 +87,5 @@ Start-Cline.bat
 - `CLAUDE_CODE_MAX_RETRIES=2`
 
 Без этих значений Claude Code 2.x рвёт custom base URL через ~5 минут тишины тела ответа.
+
+Если есть клиентский `route.json`, `ANTHROPIC_BASE_URL` указывает на `http://<gatewayHost>:<port>`, не на localhost. Разбор клиентского режима: [remote.md](remote.md).
