@@ -6,7 +6,7 @@ const path = require("path");
 
 const MAX_LINES = 120;
 const HARD_BYTES = 80 * 1024;
-const MAX_READS_PER_TURN = 4;
+const MAX_READS_PER_TURN = 8;
 
 let raw = "";
 try {
@@ -252,7 +252,7 @@ const turnReads = Number(state.turnReads) || 0;
 if (turnReads >= MAX_READS_PER_TURN) {
   deny(
     [
-      "Blocked: already " + MAX_READS_PER_TURN + " Reads this turn. Extra Reads refill the 32k window and force autocompact.",
+      "Blocked: already " + MAX_READS_PER_TURN + " Reads this turn. Extra Reads refill the window and force autocompact.",
       "Continue next turn, or use graphify query/explain instead of opening another file.",
     ].join("\n")
   );

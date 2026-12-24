@@ -130,11 +130,15 @@ $next = [ordered]@{
     chatTemplate  = ''
 }
 if ($current.PSObject.Properties.Name -contains 'modelPort') { $next.modelPort = [int]$current.modelPort }
+if ($current.PSObject.Properties.Name -contains 'port') { $next.port = [int]$current.port }
 if ($current.threads) { $next.threads = [int]$current.threads }
 if ($chosen.Entry) {
     $e = $chosen.Entry
     if ($e.context) { $next.context = [int]$e.context }
     if ($e.claudeContext) { $next.claudeContext = [int]$e.claudeContext }
+    # Keep a larger window already proven on this machine.
+    if ($current.context -and [int]$current.context -gt [int]$next.context) { $next.context = [int]$current.context }
+    if ($current.claudeContext -and [int]$current.claudeContext -gt [int]$next.claudeContext) { $next.claudeContext = [int]$current.claudeContext }
     if ($e.minFreeRamGb) { $next.minFreeRamGb = [int]$e.minFreeRamGb }
     if ($e.PSObject.Properties.Name -contains 'temperature') { $next.temperature = [double]$e.temperature }
     if ($e.PSObject.Properties.Name -contains 'topP') { $next.topP = [double]$e.topP }

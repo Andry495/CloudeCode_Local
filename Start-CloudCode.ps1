@@ -97,8 +97,14 @@ if (Test-Path -LiteralPath $routePath) {
         if ($route.remoteRoot) { $RemoteRoot = [string]$route.remoteRoot }
     } catch {}
 }
-$localHosts = @('127.0.0.1', 'localhost', $env:COMPUTERNAME, "$($env:COMPUTERNAME).BYTPLAST.LOCAL")
-if ($GatewayHost -and ($localHosts -notcontains $GatewayHost)) { $ClientOnly = $true }
+$localHosts = @('127.0.0.1', 'localhost', $env:COMPUTERNAME)
+if ($env:COMPUTERNAME) { $localHosts += "$($env:COMPUTERNAME).BYTPLAST.LOCAL" }
+$gwLower = $GatewayHost.ToLowerInvariant()
+$isLocalGw = $false
+foreach ($h in $localHosts) {
+    if ($h -and ($gwLower -eq ([string]$h).ToLowerInvariant())) { $isLocalGw = $true }
+}
+if ($GatewayHost -and -not $isLocalGw) { $ClientOnly = $true }
 
 if (-not $ClientOnly) {
     & (Join-Path $Root 'Ensure-PortableRuntime.ps1')
@@ -106,7 +112,6 @@ if (-not $ClientOnly) {
         Write-Host 'Не удалось доставить portable-компоненты в папку проекта.'
         exit 1
     }
-
     & (Join-Path $Root 'Select-LocalModel.ps1')
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'Не удалось выбрать локальную модель под это железо.'
@@ -135,6 +140,7 @@ if (-not $ClientOnly) {
     }
 }
 
+
 $overlay = Join-Path $Root 'claude-home\settings.local.json'
 if (Test-Path $overlay) {
     $overlayText = Get-Content -Path $overlay -Raw -ErrorAction SilentlyContinue
@@ -146,7 +152,7 @@ if (Test-Path $overlay) {
 $Config = Get-Content (Join-Path $Root 'model.json') -Raw | ConvertFrom-Json
 if ($ClientOnly -and $RemoteRoot -and (Test-Path -LiteralPath (Join-Path $RemoteRoot 'model.json'))) {
     $Config = Get-Content (Join-Path $RemoteRoot 'model.json') -Raw | ConvertFrom-Json
-    Write-Host "Модель с $GatewayHost : $($Config.alias)"
+    Write-Host "Модель с ${GatewayHost} : $($Config.alias)"
 }
 . (Join-Path $Root 'workspace\model-profile.ps1')
 $DetectedVram = Get-DetectedVramMiB
@@ -235,15 +241,7 @@ if (-not (Test-Http "http://127.0.0.1:$ModelPort/health")) {
     $exe = Get-ChildItem (Join-Path $Root 'runtime\llama-vulkan') -Filter 'llama-server.exe' -Recurse -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $exe) {
-        $exe = Get-ChildItem (Join-Path $Root 'runtime\llama-cuda') -Filter 'llama-server.exe' -Recurse -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-    }
-    if (-not $exe) {
-        $exe = Get-ChildItem (Join-Path $Root 'runtime\llama') -Filter 'llama-server.exe' -Recurse -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-    }
-    if (-not $exe) {
-        Write-Host "Не найден llama-server.exe в runtime\llama-vulkan, runtime\llama-cuda или runtime\llama."
+        Write-Host "Не найден runtime\llama-vulkan\llama-server.exe."
         exit 1
     }
     Write-Host "Запускаю окно модели на порту $ModelPort..."
@@ -263,19 +261,22 @@ if (-not (Test-Http "http://127.0.0.1:$ModelPort/health")) {
 }
 
 $gatewayUi = "http://${GatewayHost}:$($Config.port)/ui/"
+$gatewayLive = "http://${GatewayHost}:$($Config.port)/health/liveliness"
 if ($ClientOnly) {
     Write-Host "Жду LiteLLM на http://${GatewayHost}:$($Config.port)/ ..."
     $deadline = (Get-Date).AddMinutes(3)
     $gatewayReady = $false
     while ((Get-Date) -lt $deadline) {
-        if (Test-Http "http://${GatewayHost}:$($Config.port)/health/liveliness") { $gatewayReady = $true; break }
+        if (Test-Http $gatewayLive) { $gatewayReady = $true; break }
         Start-Sleep -Seconds 2
     }
     if (-not $gatewayReady) {
-        Write-Host "LiteLLM на $GatewayHost не отвечает. На idea2 должны быть запущены Start-ModelHost.bat и Start-LiteLLMHost.bat."
+        Write-Host "LiteLLM на $GatewayHost не отвечает. На хосте должны быть Start-ModelHost.bat и Start-LiteLLMHost.bat."
         exit 1
     }
-} elseif (-not ((Test-Http "http://127.0.0.1:$($Config.port)/health/liveliness") -and (Test-Http $gatewayUi))) {
+} elseif (Test-Http $gatewayLive) {
+    Write-Host "Шлюз LiteLLM уже на порту $($Config.port) — не запускаю второй."
+} else {
     Write-Host "Запускаю portable PostgreSQL и окно шлюза LiteLLM на порту $($Config.port)..."
     Get-CimInstance Win32_Process -Filter "Name='python.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -match 'gateway\.py|litellm|run_proxy_win|proxy_server' } |
@@ -286,12 +287,12 @@ if ($ClientOnly) {
     $deadline = (Get-Date).AddMinutes(6)
     $gatewayReady = $false
     while ((Get-Date) -lt $deadline) {
-        if ((Test-Http "http://127.0.0.1:$($Config.port)/health/liveliness") -and (Test-Http $gatewayUi)) { $gatewayReady = $true; break }
+        if (Test-Http $gatewayLive) { $gatewayReady = $true; break }
         if ($gatewayProc.HasExited) { break }
         Start-Sleep -Seconds 1
     }
     if (-not $gatewayReady) {
-        Write-Host "Шлюз LiteLLM с админкой не встал на порту $($Config.port). Если порт занят старым окном, закройте его и запустите снова."
+        Write-Host "Шлюз LiteLLM не встал на порту $($Config.port). Если порт занят старым окном, закройте его и запустите снова."
         exit 1
     }
 }
@@ -299,7 +300,7 @@ if ($ClientOnly) {
 function Wait-LiteGateway {
     $deadline = (Get-Date).AddMinutes(6)
     while ((Get-Date) -lt $deadline) {
-        if ((Test-Http "http://${GatewayHost}:$($Config.port)/health/liveliness") -and (Test-Http $gatewayUi)) { return $true }
+        if (Test-Http $gatewayLive) { return $true }
         Start-Sleep -Seconds 1
     }
     return $false
@@ -320,16 +321,21 @@ function Restart-LiteGateway {
     }
 }
 
-$ClaudeAgentKey = [string]$Config.apiKey
-$ClineAgentKey = [string]$Config.apiKey
 if (-not $ClientOnly) {
 $ensureAdmin = Join-Path $Root 'Ensure-LiteLLMAdmin.ps1'
 & $ensureAdmin
 $ensureCode = $LASTEXITCODE
 if ($ensureCode -eq 2) {
-    Restart-LiteGateway
-    & $ensureAdmin
-    $ensureCode = $LASTEXITCODE
+    # exit 2 = admin wrote settings; keys already issued. Bounce only if gateway is down.
+    if (Test-Http $gatewayLive) {
+        Write-Host 'Админка обновила настройки; шлюз уже работает — перезапуск пропускаю.'
+        $ensureCode = 0
+    } else {
+        Restart-LiteGateway
+        & $ensureAdmin
+        $ensureCode = $LASTEXITCODE
+        if ($ensureCode -eq 2) { $ensureCode = 0 }
+    }
 }
 if ($ensureCode -ne 0) {
     Write-Host 'Не удалось выдать ключи LiteLLM для Claude и Cline. Смотрите окно шлюза.'
@@ -343,18 +349,21 @@ if (-not $agentKeys.claude -or -not $agentKeys.cline) {
 }
 $ClaudeAgentKey = [string]$agentKeys.claude
 $ClineAgentKey = [string]$agentKeys.cline
-} elseif ($RemoteRoot) {
-    $remoteKeys = Join-Path $RemoteRoot 'runtime\litellm-agent-keys.json'
-    if (Test-Path -LiteralPath $remoteKeys) {
-        try {
-            $agentKeys = Get-Content -LiteralPath $remoteKeys -Raw | ConvertFrom-Json
-            if ($agentKeys.claude) { $ClaudeAgentKey = [string]$agentKeys.claude }
-            if ($agentKeys.cline) { $ClineAgentKey = [string]$agentKeys.cline }
-        } catch {}
+} else {
+    $ClaudeAgentKey = [string]$Config.apiKey
+    $ClineAgentKey = [string]$Config.apiKey
+    if ($RemoteRoot) {
+        $remoteKeys = Join-Path $RemoteRoot 'runtime\litellm-agent-keys.json'
+        if (Test-Path -LiteralPath $remoteKeys) {
+            try {
+                $agentKeys = Get-Content -LiteralPath $remoteKeys -Raw | ConvertFrom-Json
+                if ($agentKeys.claude) { $ClaudeAgentKey = [string]$agentKeys.claude }
+                if ($agentKeys.cline) { $ClineAgentKey = [string]$agentKeys.cline }
+            } catch {}
+        }
     }
 }
 $env:ANTHROPIC_AUTH_TOKEN = $ClaudeAgentKey
-$gatewayUrl = "http://${GatewayHost}:$($Config.port)"
 foreach ($settingsPath in @(
     (Join-Path $Root 'claude-home\settings.json'),
     (Join-Path $Root 'claude-home\settings.local.json'),
@@ -364,21 +373,45 @@ foreach ($settingsPath in @(
     if (-not (Test-Path $settingsPath)) { continue }
     $settingsText = [System.IO.File]::ReadAllText($settingsPath)
     $updatedSettings = [regex]::Replace($settingsText, '"ANTHROPIC_AUTH_TOKEN"\s*:\s*"[^"]*"', ('"ANTHROPIC_AUTH_TOKEN": "' + $ClaudeAgentKey + '"'))
-    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_BASE_URL"\s*:\s*"[^"]*"', ('"ANTHROPIC_BASE_URL": "' + $gatewayUrl + '"'))
-    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_MODEL"\s*:\s*"[^"]*"', ('"ANTHROPIC_MODEL": "' + $Config.alias + '"'))
+    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_BASE_URL"\s*:\s*"[^"]*"', ('"ANTHROPIC_BASE_URL": "http://' + $GatewayHost + ':' + $Config.port + '"'))
     if ($updatedSettings -ne $settingsText) {
         [System.IO.File]::WriteAllText($settingsPath, $updatedSettings, [System.Text.UTF8Encoding]::new($false))
     }
 }
 Write-Host 'Claude: ключ LiteLLM cloudcode-claude'
+if (-not $ClientOnly) {
+    $watchWindow = Join-Path $Root 'workspace\Watch-AgentWindow.ps1'
+    if (Test-Path $watchWindow) {
+        $syncOnce = Join-Path $Root 'workspace\Sync-AgentWindow.ps1'
+        if (Test-Path $syncOnce) { try { & $syncOnce } catch {} }
+        Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+            '-NoProfile','-ExecutionPolicy','Bypass','-File', $watchWindow
+        ) -WorkingDirectory $Root -WindowStyle Hidden
+        Write-Host 'Agent window watcher: sync + recycle on route change'
+    }
+}
+
+$nodeWin = Join-Path $Root 'runtime\node\node.exe'
+$protoWin = Join-Path $Root 'workspace\agent-memory\litellm-window.js'
+if ((Test-Path $nodeWin) -and (Test-Path $protoWin)) { & $nodeWin $protoWin | Out-Host }
+$awFile = Join-Path $Root 'runtime\agent-window.json'
+if (Test-Path $awFile) {
+    try {
+        $aw = Get-Content $awFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($aw.agentContext) {
+            $Plan.ClaudeContext = [int]$aw.agentContext
+            $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($aw.agentContext)"
+            $env:CLOUDCODE_AGENT_CONTEXT = "$($aw.agentContext)"
+            Write-Host "Declared window from protocol: $($aw.agentContext) (fit $($aw.fitWindow) route $($aw.routeTarget))"
+        }
+    } catch {}
+}
+
+
 Write-Host 'Cline:  ключ LiteLLM cloudcode-cline'
 Write-Host "Админка: ключи видны на http://${GatewayHost}:$($Config.port)/ui"
 
-if ($ClientOnly) {
-    Write-Host "Модель считает на $GatewayHost. Этот ПК запускает только агента."
-} else {
-    Write-Host "Модель: http://${GatewayHost}:$ModelPort/"
-}
+Write-Host "Модель: http://127.0.0.1:$ModelPort/"
 Write-Host "Шлюз LiteLLM: http://${GatewayHost}:$($Config.port)/health/liveliness"
 Write-Host "Модель готова: $($Config.alias)"
 Write-Host "Пока модель считает промпт, шлюз и сервер шлют SSE-ping — оба агента не должны отваливаться от тишины."
@@ -406,26 +439,33 @@ if (Test-Path $ledgerCmd) {
     }
 }
 
-$planPath = Join-Path $Root 'runtime\model-profile.json'
-if ($ClientOnly -and $RemoteRoot) {
-    $remotePlan = Join-Path $RemoteRoot 'runtime\model-profile.json'
-    if (Test-Path -LiteralPath $remotePlan) { $planPath = $remotePlan }
-}
-$savedPlan = Read-ModelLaunchPlan -Path $planPath
+$savedPlan = Read-ModelLaunchPlan -Path (Join-Path $Root 'runtime\model-profile.json')
 if ($savedPlan) {
     $Plan = $savedPlan
 }
-if (-not $ClientOnly) {
-    $liveCtx = Get-LiveLlamaContext -Port $ModelPort
-    if ($liveCtx -gt 0) {
-        $Plan.Context = $liveCtx
-        if ([int]$Plan.ClaudeContext -gt $liveCtx) { $Plan.ClaudeContext = $liveCtx }
-    }
+$liveCtx = Get-LiveLlamaContext -Port $ModelPort
+if ($liveCtx -gt 0) {
+    $Plan.Context = $liveCtx
+    if ([int]$Plan.ClaudeContext -gt $liveCtx -and -not (Test-Path (Join-Path $Root 'runtime\cloud-route.json'))) { $Plan.ClaudeContext = $liveCtx }
 }
 # Re-fit agent mode against the real llama -c (Cline already used model-profile; Claude must match).
 . (Join-Path $Root 'workspace\Fit-AgentContext.ps1')
 $fitNow = Get-AgentContextFit -Root $Root -ServerContext ([int]$Plan.Context) -LeanHome ([bool]($Plan.LeanHome -or $Plan.Hybrid -or $Plan.Tight))
 $Plan.ClaudeContext = [int]$fitNow.ClaudeContext
+# Cloud.ru primary (1M): keep agents off llama 32k or they autocompact-thrash every turn.
+$cloudRouteFile = Join-Path $Root 'runtime\cloud-route.json'
+if (Test-Path $cloudRouteFile) {
+    try {
+        $cr = Get-Content $cloudRouteFile -Raw | ConvertFrom-Json
+        $want = 0
+        if ($cr.agentContext) { $want = [int]$cr.agentContext }
+        if ($want -gt [int]$Plan.ClaudeContext -and [string]$cr.routeTarget -match 'gigachat-4|cloud') {
+            $Plan.ClaudeContext = $want
+            $Plan | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue $want -Force
+            Write-Host "Cloud primary ($($cr.routeTarget)): agent context $want (llama server stays $($Plan.Context))."
+        }
+    } catch {}
+}
 $Plan.BareClaude = [bool]$fitNow.BareClaude
 $Plan.SlimTools = [bool]$fitNow.SlimTools
 $Plan.ToolList = [string]$fitNow.ToolList
@@ -466,13 +506,7 @@ if ($Plan.PSObject.Properties.Name -contains 'AgentMode' -and $Plan.AgentMode) {
         $Plan.AgentMode, $Plan.OverheadTokens, $Plan.WorkingRoomTokens, $Plan.BareClaude, $Plan.SlimTools)
 }
 
-$overlayTargets = @(
-    (Join-Path $Root 'claude-home\settings.local.json')
-)
-if ($env:CLAUDE_CONFIG_DIR) {
-    $overlayTargets += (Join-Path $env:CLAUDE_CONFIG_DIR 'settings.local.json')
-}
-$overlayTargets = @($overlayTargets | Select-Object -Unique)
+$overlayPath = Join-Path $Root 'claude-home\settings.local.json'
 $profileName = if ($Plan.Tight) { 'tight' } elseif ($Plan.Hybrid) { 'hybrid' } elseif ($Plan.FullGpu) { 'full' } else { 'default' }
 $overlayEnv = @{
     ANTHROPIC_BASE_URL = "http://${GatewayHost}:$($Config.port)"
@@ -501,13 +535,11 @@ $overlay = @{
     memoryProfile = $profileName
     env = $overlayEnv
 }
-foreach ($overlayPath in $overlayTargets) {
-    [System.IO.File]::WriteAllText(
-        $overlayPath,
-        ($overlay | ConvertTo-Json -Depth 5),
-        [System.Text.UTF8Encoding]::new($false)
-    )
-}
+[System.IO.File]::WriteAllText(
+    $overlayPath,
+    ($overlay | ConvertTo-Json -Depth 5),
+    [System.Text.UTF8Encoding]::new($false)
+)
 $needOverlay = $true
 
 $exitCode = 0
@@ -577,11 +609,7 @@ try {
         if ($sysPromptText) {
             Write-Host 'Cline: -s lean-system-prompt (общий стартовый промпт с Claude)'
         }
-        if ($ClientOnly) {
-            Write-Host "Модель и LiteLLM должны быть запущены на $GatewayHost."
-        } else {
-            Write-Host 'Окна модели и шлюза не закрывайте.'
-        }
+        Write-Host 'Окна модели и шлюза не закрывайте.'
         Write-Host 'Контекст между сессиями: bin\ledger.cmd / workspace\agent-memory\PROGRESS.md'
         Write-Host 'Если всплывёт ClinePass — любая клавиша кроме Enter закрывает; подписка не нужна.'
         $clineArgs = New-Object System.Collections.Generic.List[string]

@@ -15,6 +15,21 @@ if (Test-Path $planPath) {
     } catch {}
 }
 $env:CLOUDCODE_SERVER_CONTEXT = [string]$context
+$agentCtx = 131072
+$agentWindow = Join-Path $Root 'runtime\agent-window.json'
+$cloudRoute = Join-Path $Root 'runtime\cloud-route.json'
+if (Test-Path $agentWindow) {
+    try {
+        $aw = Get-Content $agentWindow -Raw | ConvertFrom-Json
+        if ($aw.agentContext) { $agentCtx = [int]$aw.agentContext }
+    } catch {}
+} elseif (Test-Path $cloudRoute) {
+    try {
+        $cr = Get-Content $cloudRoute -Raw | ConvertFrom-Json
+        if ($cr.agentContext) { $agentCtx = [int]$cr.agentContext }
+    } catch {}
+}
+$env:CLOUDCODE_AGENT_CONTEXT = [string]$agentCtx
 if (-not $env:CLOUDCODE_MAX_OUTPUT_TOKENS) { $env:CLOUDCODE_MAX_OUTPUT_TOKENS = '4096' }
 $env:CLOUDCODE_MAX_TOOL_RESULT_CHARS = '6000'
 $env:CLOUDCODE_MAX_TOOL_RESULT_LINES = '120'
@@ -34,36 +49,18 @@ $env:PRISMA_USE_GLOBAL_NODE = 'true'
 $QueryEngine = Join-Path $Root 'runtime\prisma-cache\binaries\5.17.0\393aa359c9ad4a4bb28630fb5613f9c281cde053\node_modules\prisma\query-engine-windows.exe'
 $SchemaEngine = Join-Path $Root 'runtime\prisma-cache\binaries\5.17.0\393aa359c9ad4a4bb28630fb5613f9c281cde053\node_modules\@prisma\engines\schema-engine-windows.exe'
 if (-not (Test-Path $QueryEngine)) {
-    $foundQuery = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'query-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+    $foundQuery = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'query-engine-windows.exe' -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($foundQuery) { $QueryEngine = $foundQuery.FullName }
 }
 if (-not (Test-Path $SchemaEngine)) {
-    $foundSchema = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'schema-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
+    $foundSchema = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'schema-engine-windows.exe' -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($foundSchema) { $SchemaEngine = $foundSchema.FullName }
 }
-if (Test-Path $QueryEngine) { $env:PRISMA_QUERY_ENGINE_BINARY = $QueryEngine }
-if (Test-Path $SchemaEngine) { $env:PRISMA_SCHEMA_ENGINE_BINARY = $SchemaEngine }
 
 & (Join-Path $Root 'Ensure-PortableRuntime.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Ensure-PortableRuntime failed' }
-
-$env:PATH = @(
-    (Join-Path $Root 'runtime\node'),
-    (Join-Path $Root 'runtime\python'),
-    (Join-Path $Root 'runtime\python\Scripts')
-) -join ';' + ';' + $env:PATH
-if (-not (Test-Path $QueryEngine)) {
-    $foundQuery = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'query-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($foundQuery) { $QueryEngine = $foundQuery.FullName }
-}
-if (-not (Test-Path $SchemaEngine)) {
-    $foundSchema = Get-ChildItem (Join-Path $Root 'runtime\prisma-cache') -Filter 'schema-engine-windows.exe' -Recurse -ErrorAction SilentlyContinue |
-        Select-Object -First 1
-    if ($foundSchema) { $SchemaEngine = $foundSchema.FullName }
-}
 if (Test-Path $QueryEngine) { $env:PRISMA_QUERY_ENGINE_BINARY = $QueryEngine }
 if (Test-Path $SchemaEngine) { $env:PRISMA_SCHEMA_ENGINE_BINARY = $SchemaEngine }
 
@@ -74,12 +71,12 @@ $Runner = Join-Path $LiteDir 'run_proxy_win.py'
 if (-not (Test-Path $Hook)) { throw "missing $Hook" }
 if (-not (Test-Path $Runner)) { throw "missing $Runner" }
 
-$prevImport = $ErrorActionPreference
-$ErrorActionPreference = 'Continue'
 & $Python -c "import litellm" 2>$null
-$importCode = $LASTEXITCODE
-$ErrorActionPreference = $prevImport
-if ($importCode -ne 0) { throw 'LiteLLM не найден в runtime\python после доставки.' }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'LiteLLM не найден в portable Python. Ставлю litellm[proxy]...'
+    & $Python -m pip install 'litellm[proxy]'
+    if ($LASTEXITCODE -ne 0) { throw 'pip install litellm[proxy] failed' }
+}
 
 $alias = [string]$Config.alias
 $apiKey = [string]$Config.apiKey
@@ -87,8 +84,9 @@ $port = [int]$Config.port
 $maxOut = [int]$env:CLOUDCODE_MAX_OUTPUT_TOKENS
 $upstream = "http://127.0.0.1:$ModelPort/v1"
 
-# One local deployment. Claude picker ids are router aliases, not extra models.
-$names = @($alias)
+# Local deployment stays last in the route. The agent alias is a router name, not this deployment.
+$localName = 'local-qwen'
+$names = @($localName)
 $claudeAliases = @(
     'claude-sonnet-4-5',
     'claude-sonnet-4-6',
@@ -139,7 +137,7 @@ $yaml = New-Object System.Collections.Generic.List[string]
 if (-not $localInDb) {
     [void]$yaml.Add('model_list:')
     foreach ($name in $names) {
-        [void]$yaml.Add("  - model_name: $name")
+        [void]$yaml.Add("  - model_name: $localName")
         [void]$yaml.Add('    litellm_params:')
         [void]$yaml.Add("      model: openai/$alias")
         [void]$yaml.Add("      api_base: $upstream")
@@ -161,6 +159,8 @@ if (-not $localInDb) {
 [void]$yaml.Add('  request_timeout: 6000')
 [void]$yaml.Add('  sse_keepalive_ping_interval_seconds: 10')
 [void]$yaml.Add('  callbacks: cloudcode_hooks.proxy_handler_instance')
+# Cloud.ru serves /chat/completions and has no /responses. Claude calls /v1/messages.
+[void]$yaml.Add('  use_chat_completions_url_for_anthropic_messages: true')
 if (-not $hasRouter) {
     [void]$yaml.Add('router_settings:')
     [void]$yaml.Add('  routing_strategy: simple-shuffle')
@@ -171,7 +171,7 @@ if (-not $hasRouter) {
     [void]$yaml.Add('  model_group_alias:')
     foreach ($picker in $claudeAliases) {
         [void]$yaml.Add("    ${picker}:")
-        [void]$yaml.Add("      model: $alias")
+        [void]$yaml.Add("      model: $localName")
         [void]$yaml.Add('      hidden: true')
     }
 }
@@ -216,17 +216,13 @@ $Prisma = Join-Path $Root 'runtime\python\Scripts\prisma.exe'
 $Schema = Join-Path $Root 'runtime\python\Lib\site-packages\litellm\proxy\schema.prisma'
 if (-not (Test-Path (Join-Path $Root 'runtime\python\Lib\site-packages\prisma\client.py'))) {
     Write-Host 'Генерирую Prisma client для админки...'
-    $env:PATH = (Join-Path $Root 'runtime\python\Scripts') + ';' + (Join-Path $Root 'runtime\python') + ';' + (Join-Path $Root 'runtime\node') + ';' + $env:PATH
-    $prevPrisma = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
     & $Prisma generate --schema $Schema
-    $prismaCode = $LASTEXITCODE
-    $ErrorActionPreference = $prevPrisma
-    if ($prismaCode -ne 0) { throw "prisma generate failed: $prismaCode" }
+    if ($LASTEXITCODE -ne 0) { throw "prisma generate failed: $LASTEXITCODE" }
 }
 
 Set-Location $LiteDir
 $env:PYTHONPATH = $LiteDir
+$env:LITELLM_USE_CHAT_COMPLETIONS_URL_FOR_ANTHROPIC_MESSAGES = 'true'
 $listenHost = '127.0.0.1'
 if (Test-Path (Join-Path $Root 'runtime\listen-lan')) { $listenHost = '0.0.0.0' }
 Write-Host "LiteLLM слушает ${listenHost}:$port"

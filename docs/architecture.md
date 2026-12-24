@@ -61,18 +61,18 @@ flowchart TB
 ## Поток запроса
 
 1. Клиент шлёт stream-запрос на `8080` своим ключом LiteLLM.
-2. LiteLLM выбирает модель по имени. Имена Claude (`claude-sonnet-4-5` и соседние) — скрытые alias на локальную модель, не отдельные деплойменты.
+2. LiteLLM выбирает модель по имени. Имена Claude (`claude-sonnet-4-5` и соседние) и alias из `model.json` указывают на первую незаблокированную модель цепочки Cloud.ru → Sber → local.
 3. LiteLLM вызывает upstream в формате этого upstream: OpenAI для llama, сети и будущего браузерного шлюза; родной API провайдера, если модель так зарегистрирована.
 4. Ответ возвращается клиенту в его формате. Пока llama считает, llama шлёт SSE-ping каждые **5 с**; LiteLLM при тишине добавляет ping каждые **10 с**.
-5. Callback LiteLLM режет tool output, повторные Read, `max_tokens` и слишком длинную историю под окно llama.
+5. Callback LiteLLM режет tool output, повторные Read, `max_tokens` и слишком длинную историю под окно модели, которая обслуживает запрос. Агент читает объявленное окно из `GET /v1/models` (`max_input_tokens`).
 
 ## Окна процессов
 
 `Start-CloudCode.ps1` без клиентского `route.json` поднимает:
 
-1. Окно модели (`serve-model.ps1`)
-2. Окно LiteLLM (`serve-gateway.ps1`), portable PostgreSQL и админку `/ui`
-3. В текущем окне — Claude Code или Cline CLI
+1. Окно модели (`serve-model.ps1`), если llama ещё не отвечает
+2. Окно LiteLLM (`serve-gateway.ps1`), portable PostgreSQL и админку `/ui`, если шлюз ещё не отвечает
+3. В текущем окне — Claude Code или Cline CLI, уже с окном из протокола LiteLLM
 
 На хосте модель и шлюз можно поднять отдельно: `Start-ModelHost.bat`, затем `Start-LiteLLMHost.bat`. На клиенте с `route.json` лаунчер открывает только агента.
 

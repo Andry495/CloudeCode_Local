@@ -32,9 +32,10 @@
 Клиентский `Start-CloudCode.ps1`:
 
 1. Не вызывает `Ensure-PortableRuntime`, `Select-LocalModel`, модель и шлюз.
-2. Берёт alias и окно из `model.json` хоста.
+2. Берёт alias из `model.json` хоста.
 3. Прописывает Claude `ANTHROPIC_BASE_URL=http://<gatewayHost>:<port>`.
-4. Стартует только агента.
+4. Читает живое окно с хостового LiteLLM: `GET /v1/models` → `max_input_tokens`.
+5. Стартует только агента. Watcher окна на клиенте не поднимает локальный шлюз.
 
 Cline на клиенте тоже смотрит на `http://<gatewayHost>:<port>/v1`.
 
@@ -108,5 +109,7 @@ Cline на клиенте тоже смотрит на `http://<gatewayHost>:<po
 4. С клиента или с самого хоста открыть агента.
 
 `Start-CloudCode.bat` на хосте делает те же шаги сам, затем открывает Claude.
+
+Если llama или LiteLLM уже отвечают, лаунчер их не стартует второй раз и не перезапускает живой шлюз после `Ensure-LiteLLMAdmin.ps1`.
 
 Окна модели и LiteLLM не закрывать, пока работают клиенты.

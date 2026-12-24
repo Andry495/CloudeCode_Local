@@ -8,7 +8,7 @@
 |---|---|
 | [quickstart.md](quickstart.md) | Запуск за минуту |
 | [architecture.md](architecture.md) | Схема: агенты → LiteLLM → бэкенды |
-| [gateway.md](gateway.md) | LiteLLM: вход агентов, keepalive, окно 32k |
+| [gateway.md](gateway.md) | LiteLLM: вход агентов, keepalive, живое окно и протокол для агентов |
 | [browser-gateway.md](browser-gateway.md) | Браузерный шлюз как upstream, не вход агента |
 | [launch.md](launch.md) | Лаунчеры, скрипты, `model.json` |
 | [remote.md](remote.md) | Хост модели, клиентский `route.json`, LAN и страница модели |

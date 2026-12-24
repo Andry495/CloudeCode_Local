@@ -11,9 +11,10 @@ LiteLLM — единственный вход Claude, Cline и других аг
 - Claude Code шлёт Anthropic Messages на `ANTHROPIC_BASE_URL` → `POST /v1/messages`.
 - Cline CLI шлёт OpenAI Compatible на `http://127.0.0.1:8080/v1`.
 - Оба агента видят модели, которые зарегистрированы в LiteLLM. Локальный alias берётся из `model.json`.
-- Имена, которые Claude шлёт вместо alias, маршрутизируются через скрытый `model_group_alias` на ту же модель.
+- Имя из `model.json` и имена выбора Claude — скрытые alias. Сначала Cloud.ru `gigachat-4-708b` (бесплатный Preview, несколько потоков сразу). Если Cloud.ru отвечает ошибкой — Sber `gigachat-2-max`, затем `local-qwen`. Sber freemium — один поток, поэтому он не первый, когда Claude и Cline работают вместе. Claude шлёт `/v1/messages`; шлюз для Cloud.ru вызывает `/chat/completions`, потому что у Cloud.ru нет `/responses`.
 - `drop_params: true` снимает поля, которые llama не принимает.
-- Callback режет tool results, повторные Read одного файла, `max_tokens` и историю, которая не влезает в окно.
+- Callback режет tool results, повторные Read одного файла, `max_tokens` и историю. Окно берётся у модели, которая обслуживает этот запрос: Cloud.ru (потолок агента 131072), Sber 128000, local 32768. После fallback хук подгоняет запрос ещё раз.
+- Если модель в админке `blocked`, LiteLLM сам по себе отвечает 403 и не идёт по fallback. Хук `prefer_unblocked_model` на каждый запрос агентского alias выбирает первую живую из цепочки Cloud.ru → Sber → local. `Ensure-LiteLLMAdmin` тоже не ставит alias на blocked.
 
 Админка `/ui` — место, где добавляют модели, выдают ключи и смотрят журналы. Агент в админку не ходит.
 
@@ -53,14 +54,34 @@ LiteLLM — единственный вход Claude, Cline и других аг
 
 У Claude сняты idle-таймеры (см. [launch.md](launch.md)).
 
-## Окно 32k
+## Окно агента
+
+Два слоя. Шлюз на каждый запрос подгоняет историю под модель, которая реально обслуживает этот запрос. Агент объявляет окно один раз при старте процесса: Claude и Cline сами это число потом не перечитывают.
+
+Шлюз:
+
+- `GET /v1/models` отдаёт `max_input_tokens` у listed model и у agent alias. Это живое окно первой незаблокированной модели цепочки Cloud.ru → Sber → local.
+- Ответ `chat/completions` и `/v1/messages` несёт заголовки `x-cloudcode-context-window` (fit этого запроса) и `x-cloudcode-route`.
+- `CloudCodeWindowGuard` режет историю под fit: local 32768, Sber до 128000, Cloud.ru с потолком агента 131072.
+- Объявленное окно локальной Qwen может быть больше 32768 (`model.json` и lean settings). Fit запроса всё равно 32768, пока обслуживает local.
+
+Агент:
+
+- `workspace/agent-memory/litellm-window.js` читает `GET /v1/models`, берёт `max_input_tokens` и пишет lean settings и Cline `contextWindow`.
+- Хуки `SessionStart` и `UserPromptSubmit` (`workspace/agent-memory/window-protocol-hook.js`, список в `lean-hooks.json`) делают то же на старте и на каждом промпте. Если env агента разошёлся с протоколом, хук перезапускает агента.
+- `workspace/Sync-AgentWindow.ps1` пишет `runtime/agent-window.json`. `workspace/Watch-AgentWindow.ps1` из лаунчера смотрит block/unblock в админке и перезапускает агента, если объявленное окно сменилось. Ручной прогон: `bin\sync-agent-window.cmd`.
+- `runtime/cloud-route.json` пишется, когда primary — Cloud.ru.
+
+На хосте агент читает окно с локального LiteLLM. На клиенте тот же `GET /v1/models` идёт на `gatewayHost` из `route.json`.
+
+Что режет callback:
 
 - Tool results: 120 строк / 6000 символов.
 - Повторный Read того же файла в истории схлопывается до последнего результата.
 - `max_tokens` не выше 4096 и не выше остатка окна.
 - Если история всё ещё больше окна, старые tool results снимаются.
 - Заниженный `input_tokens` от llama переписывается оценкой промпта, чтобы Claude видел реальное заполнение и делал compact вовремя.
-- Хуки Claude дополнительно запрещают повтор того же `path+offset+limit` и больше 4 Read за ход. После autocompact агент продолжает с summary.
+- Хуки Claude дополнительно запрещают повтор того же `path+offset+limit` и больше 8 Read за ход. После autocompact агент продолжает с summary.
 
 ## Auto mode
 
@@ -77,3 +98,7 @@ LiteLLM ходит только в HTTP API. Открытая страница D
 Фоновую проверку такой модели в LiteLLM нужно выключить (`model_info.disable_background_health_check`), чтобы шлюз не пинговал страницу чата.
 
 В текущем релизе браузерный шлюз ещё не поднят. Рабочий путь агентов — LiteLLM и зарегистрированные в нём API-модели.
+
+## Хост и клиент
+
+Хост поднимает модель и LiteLLM. Клиент с `route.json` стартует только агента и ходит в шлюз хоста. Подробности: [remote.md](remote.md).

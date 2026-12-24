@@ -8,6 +8,9 @@ $Config = Get-Content (Join-Path $Root 'model.json') -Raw | ConvertFrom-Json
 $ModelPort = 8081
 if ($Config.PSObject.Properties.Name -contains 'modelPort') { $ModelPort = [int]$Config.modelPort }
 $alias = [string]$Config.alias
+$localName = 'local-qwen'
+$cloudName = 'gigachat-4-708b'
+$sberName = 'gigachat-2-max'
 $master = [string]$Config.apiKey
 $port = [int]$Config.port
 $base = "http://127.0.0.1:$port"
@@ -68,7 +71,7 @@ function Get-KeyAliasPresent([string]$AliasName) {
     $ErrorActionPreference = 'Continue'
     $rows = & $psql -h 127.0.0.1 -p 5433 -U postgres -d litellm -t -A -f $tmp 2>&1
     $ErrorActionPreference = $prev
-    return [bool](@($rows | ForEach-Object { "$_" } | Where-Object { $_ -and $_.Trim() -and ($_ -notmatch 'ERROR:') }).Count)
+    return [bool](@($rows | Where-Object { $_ -and $_.Trim() }).Count)
 }
 
 function Get-ConfigNames {
@@ -82,6 +85,20 @@ function Get-ConfigNames {
     return @($rows | ForEach-Object { "$_" } | Where-Object { $_ -and $_.Trim() -and ($_ -notmatch 'ERROR:') })
 }
 
+function Get-AliasTarget($Entry) {
+    if (-not $Entry) { return '' }
+    if ($Entry -is [string]) { return [string]$Entry }
+    if ($Entry.model) { return [string]$Entry.model }
+    return ''
+}
+
+function Get-AliasHidden($Entry) {
+    if (-not $Entry) { return $true }
+    if ($Entry -is [string]) { return $false }
+    if ($null -ne $Entry.hidden) { return [bool]$Entry.hidden }
+    return $false
+}
+
 try {
     $null = Invoke-WebRequest -Uri ($base + '/health/liveliness') -UseBasicParsing -TimeoutSec 5
 } catch {
@@ -91,16 +108,32 @@ try {
 
 $info = Invoke-Admin GET '/model/info' $null
 $localDb = $false
-$localConfigOnly = $false
+$localPresent = $false
+$cloudReady = $false
 foreach ($row in @($info.data)) {
-    if ([string]$row.model_name -ne $alias) { continue }
+    $name = [string]$row.model_name
+    $apiBase = [string]$row.litellm_params.api_base
+    $isBlocked = $false
+    if ($row.model_info -and $null -ne $row.model_info.blocked) { $isBlocked = [bool]$row.model_info.blocked }
+    if ($name -eq $cloudName -and -not $isBlocked) { $cloudReady = $true }
+    # One-time migrate: DB row still named as the agent alias but pointing at local llama.
+    if ($name -eq $alias -and $apiBase -match ':8081/' -and $row.model_info -and $row.model_info.db_model) {
+        $oldId = [string]$row.model_info.id
+        if ($oldId) {
+            $null = Invoke-Admin POST '/model/delete' @{ id = $oldId }
+            Write-Host "Локальная модель перенесена с имени $alias на $localName"
+            $restart = $true
+        }
+        continue
+    }
+    if ($name -ne $localName) { continue }
+    $localPresent = $true
     if ($row.model_info -and $row.model_info.db_model) { $localDb = $true }
-    else { $localConfigOnly = $true }
 }
-if ($localConfigOnly -and -not $localDb) { $restart = $true }
-if (-not $localDb) {
+# Config-only local-qwen is fine — do not force restart forever.
+if (-not $localPresent) {
     $null = Invoke-Admin POST '/model/new' @{
-        model_name = $alias
+        model_name = $localName
         litellm_params = @{
             model = "openai/$alias"
             api_base = $upstream
@@ -117,8 +150,41 @@ if (-not $localDb) {
             health_check_timeout = 120
         }
     }
-    Write-Host "Модель в админке: $alias"
+    Write-Host "Модель в админке: $localName"
     $restart = $true
+}
+
+$routeTarget = $localName
+$sberReady = $false
+foreach ($row in @($info.data)) {
+    $isBlocked = $false
+    if ($row.model_info -and $null -ne $row.model_info.blocked) { $isBlocked = [bool]$row.model_info.blocked }
+    if ([string]$row.model_name -eq $sberName -and -not $isBlocked) { $sberReady = $true }
+}
+# Prefer Cloud.ru, then Sber, then local — skip models blocked in the admin UI.
+if ($cloudReady) { $routeTarget = $cloudName }
+elseif ($sberReady) { $routeTarget = $sberName }
+Write-Host "Маршрут агентов: $routeTarget (cloud=$cloudReady sber=$sberReady)"
+  # Agents must see cloud window (1M), not llama 32k — otherwise Claude/Cline autocompact-thrash.
+  $cloudRoutePath = Join-Path $Root 'runtime\cloud-route.json'
+if ($routeTarget -eq $cloudName) {
+      @{ routeTarget = $routeTarget; agentContext = 131072; cloudMaxInput = 1000000 } | ConvertTo-Json | Set-Content $cloudRoutePath -Encoding UTF8
+  } elseif (Test-Path $cloudRoutePath) {
+      Remove-Item $cloudRoutePath -Force -ErrorAction SilentlyContinue
+  }
+if ($cloudReady) {
+    foreach ($row in @($info.data)) {
+        if ([string]$row.model_name -ne $cloudName) { continue }
+        $cloudId = [string]$row.model_info.id
+        $cloudTimeout = $row.litellm_params.timeout
+        $cloudBase = [string]$row.litellm_params.api_base
+        if ($cloudBase -notmatch 'foundation-models\.api\.cloud\.ru') {
+            Write-Host "Облачная модель смотрит не на Cloud.ru: $cloudBase"
+        }
+        if ($cloudId -and (-not $cloudTimeout -or [double]$cloudTimeout -ge 6000)) {
+            $null = Invoke-Admin PATCH ("/model/$cloudId/update") @{ litellm_params = @{ timeout = 180 } }
+        }
+    }
 }
 
 $configNames = @(Get-ConfigNames)
@@ -130,16 +196,27 @@ if ($configNames -notcontains 'general_settings') {
     }
 }
 $aliasMap = @{}
+$aliasMap[$alias] = @{ model = $routeTarget; hidden = $false }  # listed on /v1/models with live max_input_tokens
 foreach ($picker in $claudeAliases) {
-    $aliasMap[$picker] = @{ model = $alias; hidden = $true }
+    $aliasMap[$picker] = @{ model = $routeTarget; hidden = $true }
+}
+$fallbackMap = @()
+if ($cloudReady -and $sberReady) {
+    $fallbackMap = @(@{ $cloudName = @($sberName, $localName) }, @{ $sberName = @($localName) })
+} elseif ($cloudReady) {
+    $fallbackMap = @(@{ $cloudName = @($localName) })
+} elseif ($sberReady) {
+    $fallbackMap = @(@{ $sberName = @($localName) })
 }
 if ($configNames -notcontains 'router_settings') {
     $update.router_settings = @{
         routing_strategy = 'simple-shuffle'
-        num_retries = 2
+        num_retries = 1
         timeout = 6000
         allowed_fails = 3
         cooldown_time = 5
+        max_fallbacks = 5
+        fallbacks = $fallbackMap
         model_group_alias = $aliasMap
     }
 } else {
@@ -150,19 +227,38 @@ if ($configNames -notcontains 'router_settings') {
             $current[$prop.Name] = $prop.Value
         }
     }
-    $stale = $false
-    foreach ($picker in $claudeAliases) {
-        if (-not $current.ContainsKey($picker)) { $stale = $true; continue }
-        $entry = $current[$picker]
-        $target = $entry
-        if ($entry -isnot [string] -and $entry.model) { $target = [string]$entry.model }
-        if ([string]$target -ne $alias) { $stale = $true }
+    $routeDirty = $false
+    foreach ($name in @($alias) + $claudeAliases) {
+        if ((Get-AliasTarget $current[$name]) -ne $routeTarget) { $routeDirty = $true }
+        $wantHidden = [bool]$aliasMap[$name].hidden
+        if ((Get-AliasHidden $current[$name]) -ne $wantHidden) { $routeDirty = $true }
+        $current[$name] = $aliasMap[$name]
     }
-    if ($stale) {
-        foreach ($picker in $claudeAliases) {
-            $current[$picker] = $aliasMap[$picker]
+    if ($cloudReady) {
+        $fallbackOk = $false
+        foreach ($item in @($router.current_values.fallbacks)) {
+            if (-not $item) { continue }
+            $names = @($item.PSObject.Properties.Name)
+            if ($cloudReady -and ($names -contains $cloudName)) {
+                $chain = @($item.$cloudName)
+                if ($sberReady) {
+                    if ($chain.Count -ge 2 -and [string]$chain[0] -eq $sberName -and [string]$chain[-1] -eq $localName) { $fallbackOk = $true }
+                } elseif ($chain.Count -ge 1 -and [string]$chain[-1] -eq $localName) { $fallbackOk = $true }
+            } elseif ($sberReady -and ($names -contains $sberName)) {
+                $chain = @($item.$sberName)
+                if ($chain.Count -ge 1 -and [string]$chain[-1] -eq $localName) { $fallbackOk = $true }
+            }
         }
-        $update.router_settings = @{ model_group_alias = $current }
+        if (-not $fallbackOk) { $routeDirty = $true }
+    }
+    $liveRetries = $router.current_values.num_retries
+    if ($cloudReady -and $null -ne $liveRetries -and [int]$liveRetries -gt 1) { $routeDirty = $true }
+    if ($routeDirty) {
+        $update.router_settings = @{
+            model_group_alias = $current
+            fallbacks = $fallbackMap
+            num_retries = 1
+        }
     }
 }
 if ($update.Count -gt 0) {
@@ -182,10 +278,7 @@ if ($routerNow.current_values -and $routerNow.current_values.model_group_alias) 
 }
 foreach ($picker in $claudeAliases) {
     if (-not $liveAliases.ContainsKey($picker)) { $aliasReady = $false; break }
-    $entry = $liveAliases[$picker]
-    $target = $entry
-    if ($entry -isnot [string] -and $entry.model) { $target = [string]$entry.model }
-    if ([string]$target -ne $alias) { $aliasReady = $false; break }
+    if ((Get-AliasTarget $liveAliases[$picker]) -ne $routeTarget) { $aliasReady = $false; break }
 }
 if ($aliasReady) {
     $info = Invoke-Admin GET '/model/info' $null
@@ -205,7 +298,6 @@ if ($aliasReady) {
     }
 } else {
     Write-Host 'Alias Claude ещё не в router settings, дубли моделей пока оставлены.'
-    $restart = $true
 }
 
 $saved = @{ claude = ''; cline = '' }
@@ -256,6 +348,11 @@ $payload = @{
 if (-not (Test-AgentKey $saved.claude) -or -not (Test-AgentKey $saved.cline)) {
     Write-Host 'Ключи Claude или Cline не проходят проверку /v1/models.'
     exit 1
+}
+
+$syncWindow = Join-Path $Root 'workspace\Sync-AgentWindow.ps1'
+if (Test-Path $syncWindow) {
+    try { & $syncWindow } catch { Write-Host "Sync-AgentWindow: $($_.Exception.Message)" }
 }
 
 if ($restart) {

@@ -24,6 +24,10 @@
       "hooks": [
         {
           "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/window-protocol-hook.js"
+        },
+        {
+          "type": "command",
           "command": "runtime/node/node.exe workspace/agent-memory/prompt-route-hook.js"
         }
       ]
@@ -42,6 +46,10 @@
   "SessionStart": [
     {
       "hooks": [
+        {
+          "type": "command",
+          "command": "runtime/node/node.exe workspace/agent-memory/window-protocol-hook.js"
+        },
         {
           "type": "command",
           "command": "runtime/node/node.exe workspace/agent-memory/compact-hygiene-hook.js"

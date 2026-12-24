@@ -54,6 +54,23 @@ if ($claudeCtx -le $serverCtx) {
     $claudeCtx = $serverCtx + 13000 - 2048
 }
 
+# Prefer live route window (Sync-AgentWindow / admin block-unblock).
+$agentWindowPath = Join-Path $Root 'runtime\agent-window.json'
+if (Test-Path $agentWindowPath) {
+    try {
+        $aw = Get-Content $agentWindowPath -Raw | ConvertFrom-Json
+        if ($aw.agentContext) { $claudeCtx = [int]$aw.agentContext }
+    } catch {}
+}
+# Prefer Cloud.ru agent window when primary route is cloud (written by Ensure-LiteLLMAdmin).
+$cloudRoutePath = Join-Path $Root 'runtime\cloud-route.json'
+if (Test-Path $cloudRoutePath) {
+    try {
+        $cr = Get-Content $cloudRoutePath -Raw | ConvertFrom-Json
+        if ($cr.agentContext -and [int]$cr.agentContext -gt $claudeCtx) { $claudeCtx = [int]$cr.agentContext }
+    } catch {}
+}
+
 $leanHooks = @{}
 $leanHooksPath = Join-Path $Root 'workspace\agent-memory\lean-hooks.json'
 if (Test-Path $leanHooksPath) {
@@ -62,7 +79,17 @@ if (Test-Path $leanHooksPath) {
 
 $settings = @{
     env = @{
-        ANTHROPIC_BASE_URL = "http://127.0.0.1:$($Config.port)"
+        ANTHROPIC_BASE_URL = $(
+            $gw = '127.0.0.1'
+            $rp = Join-Path $Root 'route.json'
+            if (Test-Path -LiteralPath $rp) {
+                try {
+                    $rj = Get-Content -LiteralPath $rp -Raw | ConvertFrom-Json
+                    if ($rj.gatewayHost) { $gw = [string]$rj.gatewayHost }
+                } catch {}
+            }
+            "http://${gw}:$($Config.port)"
+        )
         ANTHROPIC_AUTH_TOKEN = $claudeAuth
         ANTHROPIC_API_KEY = ''
         ANTHROPIC_MODEL = $Config.alias

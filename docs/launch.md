@@ -55,13 +55,14 @@ Start-Cline.bat
 
 1. Чинит пути после копирования папки.
 2. Вызывает `Ensure-PortableRuntime.ps1`: недостающие Node, pip, LiteLLM, graphify и PostgreSQL кладутся в `runtime\`.
-3. Вызывает `Select-LocalModel.ps1`: модель выбирается под железо этого ПК.
-5. Поднимает PATH к `runtime\node`, `bin\` (graphify, MCP).
-6. Ставит `CLAUDE_CONFIG_DIR` → `claude-home` (не `~/.claude`).
-7. Запускает модель и шлюз в отдельных окнах. Шлюз поднимает portable PostgreSQL и админку `/ui`. Лаунчер ждёт `/health/liveliness` и `/ui`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline и при необходимости перезапускает шлюз, чтобы модели читались из базы.
-8. Печатает путь к `workspace\agent-memory\PROGRESS.md` и блок «Следующий шаг».
-9. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts.
-10. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://127.0.0.1:8080/v1`.
+3. Вызывает `Select-LocalModel.ps1`: модель выбирается под железо этого ПК. Уже большее окно в `model.json` не уменьшается.
+4. Поднимает PATH к `runtime\node`, `bin\` (graphify, MCP).
+5. Ставит `CLAUDE_CONFIG_DIR` → `claude-home` (не `~/.claude`).
+6. Если модель или шлюз уже отвечают, второй экземпляр не стартует. Иначе поднимает их в отдельных окнах. Лаунчер ждёт `/health/liveliness`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline. Живой шлюз после записи админки не перезапускается.
+7. Печатает путь к `workspace\agent-memory\PROGRESS.md` и блок «Следующий шаг».
+8. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts.
+9. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://127.0.0.1:8080/v1` или на `gatewayHost` клиента.
+10. Окно агента берётся из LiteLLM `GET /v1/models` (`max_input_tokens`) и пишется в lean settings / Cline. Подробности: [gateway.md](gateway.md).
 
 ## Portable Cline
 

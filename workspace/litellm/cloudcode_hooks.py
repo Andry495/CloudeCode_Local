@@ -1,12 +1,14 @@
-# LiteLLM pre-call guard for the local 32k window.
+# LiteLLM window guard for Claude and Cline.
 # Claude Code talks /v1/messages; Cline talks /v1/chat/completions.
-# Both hit this callback before llama-server.
+# Window follows the LiteLLM deployment that will serve this attempt
+# (Cloud.ru / Sber / local), not a frozen llama 32k.
 
 from __future__ import annotations
 
 import json
 import re
 import os
+import subprocess
 from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
@@ -14,7 +16,16 @@ from litellm.integrations.custom_logger import CustomLogger
 MAX_TOOL_RESULT_CHARS = int(os.environ.get("CLOUDCODE_MAX_TOOL_RESULT_CHARS", "6000"))
 MAX_TOOL_RESULT_LINES = int(os.environ.get("CLOUDCODE_MAX_TOOL_RESULT_LINES", "120"))
 SERVER_CONTEXT = int(os.environ.get("CLOUDCODE_SERVER_CONTEXT", "32768"))
+AGENT_CONTEXT_CAP = int(os.environ.get("CLOUDCODE_AGENT_CONTEXT", "131072"))
 MAX_OUTPUT_TOKENS = int(os.environ.get("CLOUDCODE_MAX_OUTPUT_TOKENS", "4096"))
+
+# Fallback windows when the live router table is not yet visible.
+_KNOWN_WINDOWS = (
+    (re.compile(r"gigachat-4|gigachat/gigachat-4|gigachat-4-708", re.I), 1000000),
+    (re.compile(r"gigachat-2|gigachat/gigachat-2", re.I), 128000),
+    (re.compile(r"deepseek", re.I), 1000000),
+    (re.compile(r"local-qwen|127\.0\.0\.1:8081|:8081/", re.I), 32768),
+)
 
 DROP_TOP = {
     "safeguards",
@@ -194,15 +205,196 @@ def body_prompt_tokens(data: dict) -> int:
     )
 
 
-def shrink_messages_to_budget(data: dict) -> int:
+
+def _cap_window(window: int) -> int:
+    value = int(window or 0)
+    if value <= 0:
+        value = SERVER_CONTEXT
+    cap = AGENT_CONTEXT_CAP
+    if cap > 0 and value > cap:
+        value = cap
+    if value < 4096:
+        value = SERVER_CONTEXT
+    return value
+
+
+def _known_window(label: str) -> int:
+    text = str(label or "")
+    for pattern, window in _KNOWN_WINDOWS:
+        if pattern.search(text):
+            return window
+    return 0
+
+
+def _router_state():
+    try:
+        from litellm.proxy import proxy_server
+
+        router = getattr(proxy_server, "llm_router", None)
+        model_list = None
+        if router is not None:
+            model_list = getattr(router, "model_list", None)
+        if not model_list:
+            model_list = getattr(proxy_server, "llm_model_list", None)
+        aliases = {}
+        if router is not None:
+            aliases = getattr(router, "model_group_alias", None) or {}
+        return list(model_list or []), aliases if isinstance(aliases, dict) else {}
+    except Exception:
+        return [], {}
+
+
+def _deployment_window(row: dict) -> int:
+    info = row.get("model_info") if isinstance(row.get("model_info"), dict) else {}
+    params = row.get("litellm_params") if isinstance(row.get("litellm_params"), dict) else {}
+    for key in ("max_input_tokens", "max_tokens", "max_output_tokens"):
+        raw = info.get(key)
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 0
+        if value >= 4096 and key != "max_output_tokens":
+            return value
+    label = " ".join(
+        str(x or "")
+        for x in (
+            row.get("model_name"),
+            params.get("model"),
+            params.get("api_base"),
+        )
+    )
+    known = _known_window(label)
+    return known or SERVER_CONTEXT
+
+
+def _alias_target(name: str, aliases: dict) -> str:
+    entry = aliases.get(name)
+    if isinstance(entry, dict):
+        target = entry.get("model")
+        return str(target or "")
+    if isinstance(entry, str):
+        return entry
+    return ""
+
+
+def _match_window(name: str, deployments: list, aliases: dict) -> int:
+    wanted = str(name or "").strip()
+    if not wanted:
+        return 0
+    # Alias first: qwen3.6-... is also the local upstream id, so substring
+    # matching would pin every agent request to the 32k llama window.
+    target = _alias_target(wanted, aliases) or wanted
+    names = {wanted, target}
+
+    def _exact(row: dict) -> bool:
+        params = row.get("litellm_params") if isinstance(row.get("litellm_params"), dict) else {}
+        info = row.get("model_info") if isinstance(row.get("model_info"), dict) else {}
+        labels = {
+            str(row.get("model_name") or ""),
+            str(params.get("model") or ""),
+            str(info.get("id") or ""),
+        }
+        return bool(names & labels)
+
+    # Prefer the alias target deployment over a namesake local upstream.
+    ordered = []
+    for row in deployments:
+        if isinstance(row, dict) and str(row.get("model_name") or "") == target:
+            ordered.append(row)
+    for row in deployments:
+        if isinstance(row, dict) and row not in ordered:
+            ordered.append(row)
+    for row in ordered:
+        if _exact(row):
+            return _deployment_window(row)
+        params = row.get("litellm_params") if isinstance(row.get("litellm_params"), dict) else {}
+        upstream = str(params.get("model") or "")
+        # Only treat the request as an upstream id, never as the agent alias
+        # that happens to sit inside local-qwen's openai/<alias> path.
+        if wanted and ("/" in wanted or wanted.lower().startswith("gigachat")):
+            if upstream == wanted or upstream.endswith("/" + wanted) or wanted.endswith(upstream):
+                return _deployment_window(row)
+    known = _known_window(target) or _known_window(wanted)
+    if known:
+        return known
+    return _disk_route_window(wanted)
+
+
+
+def _project_root() -> str:
+    here = os.path.dirname(os.path.abspath(__file__))
+    return os.path.abspath(os.path.join(here, "..", ".."))
+
+
+def _disk_route_window(name: str) -> int:
+    """If the agent alias is not in the live table yet, follow runtime/cloud-route.json."""
+    try:
+        path = os.path.join(_project_root(), "runtime", "cloud-route.json")
+        if not os.path.isfile(path):
+            return 0
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        target = str((payload or {}).get("routeTarget") or "")
+        alias_ok = (not name) or ("qwen" in name.lower()) or (name == target)
+        if not alias_ok and name not in (target, ""):
+            # Still honor cloud primary for hidden Claude picker names.
+            if not str(name).lower().startswith("claude-"):
+                return 0
+        window = _known_window(target)
+        if window:
+            return window
+        cap = int((payload or {}).get("agentContext") or 0)
+        return cap if cap >= 4096 else 0
+    except Exception:
+        return 0
+
+
+def resolve_request_window(data: dict) -> int:
+    """Pick the window of the model that will serve this request/attempt."""
+    deployments, aliases = _router_state()
+    candidates = []
+    if isinstance(data, dict):
+        candidates.append(data.get("model"))
+        meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+        litellm_meta = data.get("litellm_metadata") if isinstance(data.get("litellm_metadata"), dict) else {}
+        for bag in (meta, litellm_meta):
+            candidates.extend(
+                [
+                    bag.get("model_group"),
+                    bag.get("deployment"),
+                    bag.get("deployment_model_name"),
+                    bag.get("model_info_id"),
+                ]
+            )
+            info = bag.get("model_info") if isinstance(bag.get("model_info"), dict) else {}
+            candidates.append(info.get("id"))
+            candidates.append(info.get("base_model"))
+        params = data.get("litellm_params") if isinstance(data.get("litellm_params"), dict) else {}
+        candidates.append(params.get("model"))
+        candidates.append(data.get("model_id"))
+    for raw in candidates:
+        name = str(raw or "").strip()
+        if not name:
+            continue
+        found = _match_window(name, deployments, aliases)
+        if found:
+            return _cap_window(found)
+        known = _known_window(name)
+        if known:
+            return _cap_window(known)
+    return _cap_window(SERVER_CONTEXT)
+
+
+def shrink_messages_to_budget(data: dict, window: int | None = None) -> int:
     messages = data.get("messages")
     if not isinstance(messages, list):
         return 0
     reserve = MAX_OUTPUT_TOKENS + 256
     changed = 0
+    limit = int(window or SERVER_CONTEXT)
 
     def over() -> bool:
-        return body_prompt_tokens(data) + reserve > SERVER_CONTEXT
+        return body_prompt_tokens(data) + reserve > limit
 
     if not over():
         return 0
@@ -239,14 +431,15 @@ def shrink_messages_to_budget(data: dict) -> int:
     return changed
 
 
-def clamp_max_tokens(data: dict) -> None:
+def clamp_max_tokens(data: dict, window: int | None = None) -> None:
     requested = data.get("max_tokens", data.get("max_completion_tokens"))
     try:
         requested_n = int(requested)
     except (TypeError, ValueError):
         requested_n = MAX_OUTPUT_TOKENS
     prompt = body_prompt_tokens(data)
-    room = SERVER_CONTEXT - prompt - 128
+    limit = int(window or SERVER_CONTEXT)
+    room = limit - prompt - 128
     if room < 256:
         room = 256
     capped = min(requested_n, MAX_OUTPUT_TOKENS, room)
@@ -294,9 +487,126 @@ def strip_client_metadata(data: dict) -> None:
         data.pop("metadata", None)
 
 
+
+PREFERRED_MODELS = (
+    "gigachat-4-708b",
+    "gigachat-2-max",
+    "local-qwen",
+)
+
+
+def _blocked_model_names() -> set[str]:
+    try:
+        from litellm.proxy import proxy_server
+
+        router = getattr(proxy_server, "llm_router", None)
+        if router is None:
+            return set()
+        health = router.health()
+        names = health.fully_blocked_model_names()
+        return set(names or [])
+    except Exception:
+        return set()
+
+
+def _deployment_is_blocked(row: dict) -> bool:
+    info = row.get("model_info") if isinstance(row.get("model_info"), dict) else {}
+    return info.get("blocked") is True
+
+
+
+_LAST_PUBLISHED_ROUTE = ""
+
+
+def _schedule_agent_window_sync(route_name: str | None = None) -> None:
+    """Refresh runtime/agent-window.json (+ recycle agents) after admin/route flips."""
+    global _LAST_PUBLISHED_ROUTE
+    route = str(route_name or "").strip()
+    if route and route == _LAST_PUBLISHED_ROUTE:
+        return
+    if route:
+        _LAST_PUBLISHED_ROUTE = route
+    try:
+        root = _project_root()
+        script = os.path.join(root, "workspace", "Sync-AgentWindow.ps1")
+        if not os.path.isfile(script):
+            return
+        flags = ["/c", "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-RecycleIfChanged"]
+        creation = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        subprocess.Popen(
+            ["cmd.exe", *flags],
+            cwd=root,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creation,
+        )
+    except Exception:
+        pass
+
+
+def prefer_unblocked_model(data: dict) -> str | None:
+    """Send agent traffic to the first unblocked preferred model.
+
+    Admin UI `blocked` skips LiteLLM fallbacks and returns 403. For the shared
+    agent alias (and our cloud/sber/local chain) retarget each request to the
+    first live deployment: Cloud.ru → Sber → local.
+    """
+    if not isinstance(data, dict):
+        return None
+    deployments, aliases = _router_state()
+    blocked = _blocked_model_names()
+    if not blocked and deployments:
+        blocked = {
+            str(row.get("model_name") or "")
+            for row in deployments
+            if isinstance(row, dict) and _deployment_is_blocked(row) and row.get("model_name")
+        }
+
+    requested = str(data.get("model") or "").strip()
+    target = _alias_target(requested, aliases) or requested
+    known = {str(row.get("model_name") or "") for row in deployments if isinstance(row, dict)}
+    # Do not match provider-qualified upstreams (openai/qwen…): those are
+    # already-resolved deployment models. Rewriting them to model_name breaks
+    # litellm ("LLM Provider NOT provided").
+    agentish = (
+        requested in aliases
+        or requested.startswith("claude-")
+        or requested in PREFERRED_MODELS
+        or target in PREFERRED_MODELS
+        or ("/" not in requested and "qwen" in requested.lower())
+    )
+    if not agentish:
+        return None
+
+    def live(name: str) -> bool:
+        if not name or name in blocked:
+            return False
+        return (not known) or (name in known)
+
+    # Already on a live preferred model_name — leave it.
+    if requested in PREFERRED_MODELS and live(requested):
+        return requested
+    if target in PREFERRED_MODELS and live(target) and requested == target:
+        return target
+
+    for name in PREFERRED_MODELS:
+        if not live(name):
+            continue
+        if name != requested:
+            data["model"] = name
+            data["cloudcode_reroute_from"] = requested or target
+            _schedule_agent_window_sync(name)
+        else:
+            _schedule_agent_window_sync(name)
+        return name
+    return None
+
+
 def fit_request(data: dict) -> dict:
     data["cloudcode_safeguards"] = asked_safeguards(data)
     data["cloudcode_context_management"] = "context_management" in data
+    # Resolve before metadata strip: alias/model_group live there.
+    data["cloudcode_window"] = resolve_request_window(data)
     for key in list(data.keys()):
         if key in DROP_TOP:
             data.pop(key, None)
@@ -320,9 +630,11 @@ def fit_request(data: dict) -> dict:
         ):
             fit_anthropic_messages(messages)
         fit_openai_messages(messages)
-    shrink_messages_to_budget(data)
-    clamp_max_tokens(data)
+    window = int(data.get("cloudcode_window") or 0) or resolve_request_window(data)
+    shrink_messages_to_budget(data, window)
+    clamp_max_tokens(data, window)
     data.pop("_cloudcode_prompt_tokens", None)
+    data.pop("cloudcode_window", None)
     return data
 
 
@@ -638,8 +950,51 @@ def inject_stream_safeguards(chunk, asked, context, blocks, order):
 class CloudCodeWindowGuard(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         if isinstance(data, dict):
+            prefer_unblocked_model(data)
             fit_request(data)
         return data
+
+    async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        # Re-fit only: model is already router-expanded (openai/qwen… etc.).
+        # prefer_unblocked_model belongs in pre_call, before routing.
+        if isinstance(kwargs, dict):
+            fit_request(kwargs)
+        return kwargs
+
+    async def async_post_call_response_headers_hook(
+        self, data, user_api_key_dict, response, request_headers=None, litellm_call_info=None
+    ):
+        """Advertise the live fit window on every completion/messages response."""
+        headers = {}
+        try:
+            info = litellm_call_info if isinstance(litellm_call_info, dict) else {}
+            model_info = info.get("model_info") if isinstance(info.get("model_info"), dict) else {}
+            window = 0
+            for key in ("max_input_tokens", "max_tokens"):
+                try:
+                    window = int(model_info.get(key) or 0)
+                except Exception:
+                    window = 0
+                if window >= 4096:
+                    break
+            if window < 4096 and isinstance(data, dict):
+                window = int(resolve_request_window(data) or 0)
+            if window >= 4096:
+                window = _cap_window(window)
+                headers["x-cloudcode-context-window"] = str(window)
+            route = ""
+            if isinstance(data, dict):
+                route = str(data.get("model") or data.get("cloudcode_reroute_from") or "")
+            if not route:
+                route = str(info.get("model_group") or info.get("model_id") or "")
+            if route:
+                headers["x-cloudcode-route"] = route.split("/")[-1][:80]
+            # OpenAI-ish clients sometimes look at this.
+            if window >= 4096:
+                headers["x-litellm-model-max-input-tokens"] = str(window)
+        except Exception:
+            return None
+        return headers or None
 
     async def async_post_call_success_hook(self, data, user_api_key_dict, response):
         prompt_tokens = _prompt_tokens_from(data if isinstance(data, dict) else {})

@@ -24,9 +24,12 @@ cloudCode/
 ├── docs/                           # эта документация
 ├── .claude/settings.json           # проектные хуки (resume + graphify)
 ├── .cline/                         # rules + workflows Cline
-├── bin/                            # graphify.cmd, MCP-обёртки
+├── bin/                            # graphify.cmd, ledger.cmd, sync-agent-window.cmd, MCP-обёртки
 ├── workspace/                      # пользовательские проекты + инфраструктура набора
-│   ├── agent-memory/               # PROGRESS.md, resume-hook.js
+│   ├── agent-memory/               # ledger, lean-hooks, litellm-window.js, window-protocol-hook.js
+│   ├── Sync-AgentWindow.ps1        # объявленное окно агента из протокола LiteLLM
+│   ├── Watch-AgentWindow.ps1       # следит за сменой окна и перезапускает агента
+│   ├── Ensure-LeanConfigDir.ps1    # CLAUDE_CONFIG_DIR в claude-home-lean
 │   ├── litellm/                    # callback, config.generated.yaml, UI админки, run_proxy_win.py
 │   ├── anthropic-gateway/          # старый gateway.py, больше не слушает 8080
 │   ├── chat-bridge/                # прежний Anthropic-мост на :8090

@@ -1,4 +1,4 @@
-# Пишет runtime\model-page\host.json и историю графиков до суток.
+﻿# Пишет runtime\model-page\host.json и историю графиков до суток.
 $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not (Test-Path (Join-Path $Root 'model.json'))) {

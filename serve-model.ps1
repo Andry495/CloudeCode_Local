@@ -1,4 +1,4 @@
-param(
+﻿param(
     [ValidateSet('auto', 'cuda', 'vulkan')]
     [string]$Backend = 'auto'
 )
