@@ -24,10 +24,22 @@ function Get-DetectedVramMiB {
 }
 
 function Get-LiveLlamaContext {
-    param([int]$Port = 8081)
+    param(
+        [int]$Port = 8081,
+        [string]$LlamaHost = '127.0.0.1',
+        [string]$ApiKey = ''
+    )
+    if (-not $LlamaHost) { $LlamaHost = '127.0.0.1' }
+    $headers = @{}
+    if ($ApiKey) { $headers['Authorization'] = "Bearer $ApiKey" }
     foreach ($path in @('/props', '/v1/props')) {
         try {
-            $r = Invoke-RestMethod -Uri "http://127.0.0.1:$Port$path" -TimeoutSec 2
+            $req = @{
+                Uri = "http://${LlamaHost}:$Port$path"
+                TimeoutSec = 3
+            }
+            if ($headers.Count -gt 0) { $req['Headers'] = $headers }
+            $r = Invoke-RestMethod @req
             foreach ($cand in @(
                 $r.default_generation_settings.n_ctx,
                 $r.n_ctx,
@@ -118,8 +130,16 @@ function Get-ModelLaunchPlan {
                 $fit = Get-AgentContextFit -Root $Root -ServerContext $serverCtx -LeanHome $lean
             }
             $PlanBase.ClaudeContext = [int]$fit.ClaudeContext
-            $PlanBase | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue ([int]$fit.ClaudeDeclaredContext) -Force
-            $PlanBase | Add-Member -NotePropertyName CompactAtTokens -NotePropertyValue ([int]$fit.CompactAtTokens) -Force
+            $declared = 0
+            $compactAt = 0
+            if ($fit.PSObject.Properties.Name -contains 'ClaudeDeclaredContext') { $declared = [int]$fit.ClaudeDeclaredContext }
+            if ($fit.PSObject.Properties.Name -contains 'CompactAtTokens') { $compactAt = [int]$fit.CompactAtTokens }
+            if ($declared -le [int]$PlanBase.Context) {
+                $declared = [int]$PlanBase.Context + 13000 - 2048
+            }
+            if ($compactAt -le 0) { $compactAt = $declared - 4096 - 13000 }
+            $PlanBase | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue $declared -Force
+            $PlanBase | Add-Member -NotePropertyName CompactAtTokens -NotePropertyValue $compactAt -Force
             $PlanBase.BareClaude = [bool]$fit.BareClaude
             $PlanBase.SlimTools = [bool]$fit.SlimTools
             $PlanBase.ToolList = [string]$fit.ToolList
@@ -278,6 +298,8 @@ function Read-ModelLaunchPlan {
         VramMiB       = [int]$obj.VramMiB
         Context       = [int]$obj.Context
         ClaudeContext = [int]$obj.ClaudeContext
+        ClaudeDeclaredContext = [int]($(if ($obj.PSObject.Properties.Name -contains 'ClaudeDeclaredContext') { $obj.ClaudeDeclaredContext } else { 0 }))
+        CompactAtTokens = [int]($(if ($obj.PSObject.Properties.Name -contains 'CompactAtTokens') { $obj.CompactAtTokens } else { 0 }))
         MoeCacheMiB   = [int]$obj.MoeCacheMiB
         CpuShare      = [string]$obj.CpuShare
         CacheRamMiB   = [int]$obj.CacheRamMiB

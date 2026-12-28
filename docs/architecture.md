@@ -64,7 +64,8 @@ flowchart TB
 2. LiteLLM выбирает модель по имени. Имена Claude (`claude-sonnet-4-5` и соседние) и alias из `model.json` указывают на первую незаблокированную модель цепочки Cloud.ru → Sber → local.
 3. LiteLLM вызывает upstream в формате этого upstream: OpenAI для llama, сети и будущего браузерного шлюза; родной API провайдера, если модель так зарегистрирована.
 4. Ответ возвращается клиенту в его формате. Пока llama считает, llama шлёт SSE-ping каждые **5 с**; LiteLLM при тишине добавляет ping каждые **10 с**.
-5. Callback LiteLLM режет tool output, повторные Read, `max_tokens` и слишком длинную историю под окно модели, которая обслуживает запрос. Агент читает объявленное окно из `GET /v1/models` (`max_input_tokens`).
+5. Callback LiteLLM режет tool output, повторные Read, `max_tokens` и слишком длинную историю под окно модели, которая обслуживает запрос. Если после сжатия промпт всё ещё больше окна, шлюз отвечает `Prompt is too long` сам. Агент читает объявленное окно из `GET /v1/models` (`max_input_tokens`).
+6. На local llama Claude Code получает declared-окно больше `-c`, чтобы autocompact случился до отказа модели. Cline видит окно сервера. На Cloud.ru и Sber протокол поднимает окно агента. Разбор: [context.md](context.md).
 
 ## Окна процессов
 

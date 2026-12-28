@@ -192,7 +192,19 @@ def fit_openai_messages(messages: Any) -> int:
 
 def estimate_tokens(value: Any) -> int:
     raw = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-    return max(1, (len(raw) + 3) // 4)
+    if not raw:
+        return 1
+    ascii_n = 0
+    other_n = 0
+    for ch in raw:
+        if ord(ch) < 128:
+            ascii_n += 1
+        else:
+            other_n += 1
+    # Conservative vs Qwen: ASCII denser than chars/4, non-ASCII often ~1 token/char.
+    conservative = (ascii_n + 2) // 3 + other_n
+    floor = (len(raw) + 3) // 4
+    return max(1, conservative, floor)
 
 
 def body_prompt_tokens(data: dict) -> int:
@@ -389,7 +401,7 @@ def shrink_messages_to_budget(data: dict, window: int | None = None) -> int:
     messages = data.get("messages")
     if not isinstance(messages, list):
         return 0
-    reserve = MAX_OUTPUT_TOKENS + 256
+    reserve = MAX_OUTPUT_TOKENS + 1024
     changed = 0
     limit = int(window or SERVER_CONTEXT)
 
@@ -632,8 +644,22 @@ def fit_request(data: dict) -> dict:
         fit_openai_messages(messages)
     window = int(data.get("cloudcode_window") or 0) or resolve_request_window(data)
     shrink_messages_to_budget(data, window)
+    prompt = body_prompt_tokens(data)
+    if prompt + 64 > window:
+        shrink_messages_to_budget(data, window)
+        prompt = body_prompt_tokens(data)
+    if prompt + 64 > window:
+        msg = (
+            "Prompt is too long: request (%s tokens) exceeds the available context size (%s tokens)"
+            % (prompt, window)
+        )
+        try:
+            from fastapi import HTTPException
+        except ImportError:
+            raise RuntimeError(msg)
+        raise HTTPException(status_code=400, detail=msg)
     clamp_max_tokens(data, window)
-    data.pop("_cloudcode_prompt_tokens", None)
+    data["_cloudcode_prompt_tokens"] = prompt
     data.pop("cloudcode_window", None)
     return data
 
@@ -648,19 +674,31 @@ def correct_usage(usage: Any, prompt_tokens: int) -> Any:
         reported = int(usage.get("input_tokens") or usage.get("prompt_tokens") or 0)
     except (TypeError, ValueError):
         reported = 0
-    if prompt_tokens > 0 and (reported < 1 or reported < int(prompt_tokens * 0.7)):
+    # Always surface the larger of llama usage and our estimate so Claude compact
+    # sees the real fill. Last overflow: Claude stored 22734 while llama counted 34973.
+    filled = max(reported, int(prompt_tokens or 0))
+    if filled > 0 and filled != reported:
         if "prompt_tokens" in usage or "completion_tokens" in usage:
-            usage["prompt_tokens"] = int(prompt_tokens)
-        usage["input_tokens"] = int(prompt_tokens)
+            usage["prompt_tokens"] = filled
+        usage["input_tokens"] = filled
         if "cache_read_input_tokens" in usage:
             usage["cache_read_input_tokens"] = 0
         if "cache_creation_input_tokens" in usage:
             usage["cache_creation_input_tokens"] = 0
+    elif filled > 0 and reported < 1:
+        usage["input_tokens"] = filled
     return usage
 
 
 def _prompt_tokens_from(data: dict) -> int:
-    return body_prompt_tokens(data)
+    if isinstance(data, dict):
+        try:
+            cached = int(data.get("_cloudcode_prompt_tokens") or 0)
+        except (TypeError, ValueError):
+            cached = 0
+        if cached > 0:
+            return cached
+    return body_prompt_tokens(data if isinstance(data, dict) else {})
 
 
 def rewrite_stream_chunk(chunk: Any, prompt_tokens: int) -> Any:
@@ -952,6 +990,7 @@ class CloudCodeWindowGuard(CustomLogger):
         if isinstance(data, dict):
             prefer_unblocked_model(data)
             fit_request(data)
+            data.pop("_cloudcode_prompt_tokens", None)
         return data
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):

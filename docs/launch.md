@@ -18,6 +18,10 @@
 | `serve-gateway.ps1` | LiteLLM на `port` → llama `modelPort`, админка `/ui`, PostgreSQL и Prisma из папки проекта |
 | `serve-bridge.ps1` | Прежний chat-bridge, не вход агентов |
 | `Install-PortableCline.ps1` | Поставить/обновить Cline CLI в `runtime\cline` |
+| `workspace\Fit-AgentContext.ps1` | Режим агента и declared-окно Claude под live llama `-c` |
+| `workspace\model-profile.ps1` | План VRAM/RAM, live `n_ctx`, поля `ClaudeDeclaredContext` и `CompactAtTokens` |
+| `workspace\Sync-AgentWindow.ps1` | Declared агента из `GET /v1/models`. Local 43720, Cloud.ru 131072, Sber 128000 |
+| `bin\sync-agent-window.cmd` | Ручной прогон sync окна |
 
 Аргументы агента:
 
@@ -48,21 +52,24 @@ Start-Cline.bat
 ```
 
 - `alias` — имя модели для Claude и Cline.
-- `apiKey` — master key шлюза и пароль админки (`sk-local`). Claude и Cline получают отдельные ключи LiteLLM при запуске.
-- План VRAM/контекста пишется в `runtime\model-profile.json` при старте; лаунчер подстраивает кэш экспертов и окно Claude.
+- `apiKey` — master key шлюза и пароль админки (`sk-local`). Claude и Cline получают отдельные ключи LiteLLM при запуске. Тот же ключ нужен llama `/props` и `/health`.
+- `context` в файле — потолок из каталога модели. Hybrid/tight на 3060 Ti лаунчер опускает сервер до 32768.
+- `claudeContext` в файле больше не объявляет окно Claude напрямую. После live `n_ctx` AgentFit пишет `ClaudeDeclaredContext`.
+- План пишется в `runtime\model-profile.json`: `Context`, `ClaudeContext`, `ClaudeDeclaredContext`, `CompactAtTokens`. Разбор окон: [context.md](context.md).
 
 ## Что делает Start-CloudCode.ps1
 
 1. Чинит пути после копирования папки.
-2. Вызывает `Ensure-PortableRuntime.ps1`: недостающие Node, pip, LiteLLM, graphify и PostgreSQL кладутся в `runtime\`.
-3. Вызывает `Select-LocalModel.ps1`: модель выбирается под железо этого ПК. Уже большее окно в `model.json` не уменьшается.
+2. Если есть клиентский `route.json` на другой хост, пропускает доставку runtime, выбор модели, llama и LiteLLM. Дальше только агент. См. [remote.md](remote.md).
+3. На хосте вызывает `Ensure-PortableRuntime.ps1` и `Select-LocalModel.ps1`. Уже большее окно в `model.json` не уменьшается.
 4. Поднимает PATH к `runtime\node`, `bin\` (graphify, MCP).
-5. Ставит `CLAUDE_CONFIG_DIR` → `claude-home` (не `~/.claude`).
-6. Если модель или шлюз уже отвечают, второй экземпляр не стартует. Иначе поднимает их в отдельных окнах. Лаунчер ждёт `/health/liveliness`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline. Живой шлюз после записи админки не перезапускается.
-7. Печатает путь к `workspace\agent-memory\PROGRESS.md` и блок «Следующий шаг».
-8. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts.
-9. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://127.0.0.1:8080/v1` или на `gatewayHost` клиента.
-10. Окно агента берётся из LiteLLM `GET /v1/models` (`max_input_tokens`) и пишется в lean settings / Cline. Подробности: [gateway.md](gateway.md).
+5. Hybrid/tight: `CLAUDE_CONFIG_DIR` → `claude-home-lean`. Иначе `claude-home`. Не `~/.claude`.
+6. На хосте запускает модель и шлюз, если они ещё не отвечают. Ждёт `/health/liveliness` и `/ui`, затем `Ensure-LiteLLMAdmin.ps1` выдаёт ключи Claude и Cline. Живой шлюз после записи админки не перезапускается.
+7. Читает live `n_ctx` llama с ключом хоста и заново вызывает AgentFit. На local Claude получает declared-окно 43720, Cline — окно сервера 32768.
+8. Читает LiteLLM `GET /v1/models` (`max_input_tokens`). На Cloud.ru/Sber протокол поднимает окно агента. На local declared остаётся 43720, fit запроса всё равно 32768.
+9. Печатает журнал «Следующий шаг».
+10. Для Claude: `claude.exe --model <alias> …` с env idle-timeouts и `CLAUDE_CODE_MAX_CONTEXT_TOKENS`.
+11. Для Cline: `CLINE_DIR=runtime\cline-home`, trusted workspace, провайдер на `http://<gatewayHost>:8080/v1`. `contextWindow` = окно сервера на local и окно протокола на Cloud.ru/Sber.
 
 ## Portable Cline
 
@@ -78,9 +85,11 @@ Start-Cline.bat
 
 ## Окружение Claude (фрагмент)
 
-В `claude-home\settings.json` (и overlay `settings.local.json` при tight-профиле):
+В `claude-home-lean\settings.json` и overlay `settings.local.json` (hybrid/tight). Overlay перекрывает основной файл, поэтому оба получают одно declared:
 
 - `ANTHROPIC_BASE_URL=http://127.0.0.1:8080`
+- `CLAUDE_CODE_MAX_CONTEXT_TOKENS=43720` при llama `-c 32768` (declared, autocompact около 26624). Разбор: [context.md](context.md)
+- `CLAUDE_CODE_MAX_OUTPUT_TOKENS=4096`
 - `API_FORCE_IDLE_TIMEOUT=0`
 - `CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000` (30 мин)
 - `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1800000`

@@ -49,7 +49,7 @@ CUDA-сборка может не видеть 1060 → должен включ�
 `full` → `hooks-slim` → `bare-slim`, пока overhead + ~6k рабочего места влезают в llama `-c`.
 
 Смотрите в консоли `AgentFit: mode=...` и файл `runtime/agent-context-fit.txt`.  
-Cline: тот же ClaudeContext + `-s` lean prompt.
+Cline: окно сервера (`Context`) + `-s` lean prompt. Claude Code: declared-окно из AgentFit.
 
 Автопроверка агента: `powershell -File workspace\Verify-AgentHooks.ps1`
 
@@ -58,12 +58,16 @@ Cline: тот же ClaudeContext + `-s` lean prompt.
 Cline сам режет tool-output; Claude Code в `--bare` — нет, плюс старый баг: `Start-CloudCode` считал план **без VRAM** и мог выставить Claude окно 57–65k при llama `-c` 32768.
 
 Сейчас:
-- лаунчер определяет VRAM и после старта модели берёт `runtime/model-profile.json` + live `n_ctx`;
+- лаунчер определяет VRAM и после старта модели берёт `runtime/model-profile.json` + live `n_ctx` (на клиенте — с хоста, например idea2);
 - Claude на 32k: **hooks-slim**. Read без `limit` хук сам ставит `limit=120`; широкий Glob `**/*.cs` запрещён.
-- Шлюз обрезает tool results, clamp `max_tokens`, и в `/v1/models` отдаёт `max_input_tokens` реального окна llama.
-- Compact около 16k при окне 32768 значит Claude не увидел реальное окно либо снова читает файлы целиком. После правки: закрыть Claude → `Start-CloudCode.bat claude`.
+- llama держит реальное окно 32768. Claude Code 2.1.x делает compact на `declared - 4096 - 13000`, поэтому в `CLAUDE_CODE_MAX_CONTEXT_TOKENS` на local пишется declared **43720**. Compact тогда около **26624**, ниже потолка llama.
+- Cline на local видит окно сервера 32768. На Cloud.ru/Sber протокол LiteLLM поднимает окно агента.
+- Шлюз обрезает tool results, clamp `max_tokens`, оценивает промпт с запасом и не пускает в модель запрос больше окна этой попытки. На local это 32768. `input_tokens` поднимается до этой оценки, чтобы Claude видел заполнение.
+- Compact около 16k значит Claude получил declared=32768. `Prompt is too long` / 34973>32768 значит compact не успел: Claude видел ~22734, llama посчитала полный промпт.
 
-Перезапуск: закрыть Claude → `Start-CloudCode.bat claude`. В логе `AgentFit` и окно Claude = окно сервера.
+Перезапуск: закрыть Claude → `Start-CloudCode.bat claude`. В `runtime/agent-context-fit.txt`: `Server=32768 Declared=43720 Compact~26624`. После правки хука шлюза перезапустить LiteLLM на хосте. Полная схема: [context.md](context.md).
+
+Сессию, которая уже получила `Prompt is too long`, не продолжать в том же чате: новый запуск или `/compact`. На клиенте окно берётся с хоста, не из локального `model.json` ноутбука.
 
 ## `PreToolUse:Bash … [Fact-Forcing Gate]`
 

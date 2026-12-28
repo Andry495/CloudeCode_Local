@@ -27,15 +27,18 @@ cloudCode/
 ├── bin/                            # graphify.cmd, ledger.cmd, sync-agent-window.cmd, MCP-обёртки
 ├── workspace/                      # пользовательские проекты + инфраструктура набора
 │   ├── agent-memory/               # ledger, lean-hooks, litellm-window.js, window-protocol-hook.js
+│   ├── Fit-AgentContext.ps1        # режим агента, declared Claude, порог compact
+│   ├── model-profile.ps1           # план VRAM и live n_ctx
 │   ├── Sync-AgentWindow.ps1        # объявленное окно агента из протокола LiteLLM
 │   ├── Watch-AgentWindow.ps1       # следит за сменой окна и перезапускает агента
 │   ├── Ensure-LeanConfigDir.ps1    # CLAUDE_CONFIG_DIR в claude-home-lean
-│   ├── litellm/                    # callback, config.generated.yaml, UI админки, run_proxy_win.py
+│   ├── litellm/                    # callback окна, config.generated.yaml, UI админки, run_proxy_win.py
 │   ├── anthropic-gateway/          # старый gateway.py, больше не слушает 8080
 │   ├── chat-bridge/                # прежний Anthropic-мост на :8090
 │   ├── model-status/               # страница модели, сборщик нагрузки и истории графиков
 │   └── skill-catalog/
-├── claude-home/                    # CLAUDE_CONFIG_DIR (не ~/.claude)
+├── claude-home-lean/               # CLAUDE_CONFIG_DIR на hybrid/tight
+├── claude-home/                    # полный ECC; на hybrid не используется как config dir
 │   ├── settings.json / settings.local.json
 │   ├── skills/                     # LEAN: cloudcode-continue, cloudcode-survey
 │   ├── skills-ecc-full/            # архив ~318 ECC skills (hybrid)
@@ -49,7 +52,10 @@ cloudCode/
 │   ├── prisma-cache                # query engine и schema engine
 │   ├── listen-lan                  # если файл есть, 8080 и 8081 слушаются в LAN
 │   ├── model-page/                 # страница, лог, host.json, history.jsonl
-│   └── model-profile.json          # пишется при старте
+│   ├── model-profile.json          # Context, ClaudeDeclaredContext, CompactAtTokens
+│   ├── agent-window.json           # declared/fit из протокола LiteLLM
+│   ├── cloud-route.json            # есть, когда primary — Cloud.ru
+│   └── agent-context-fit.txt       # отчёт AgentFit
 ├── models/                         # GGUF
 ├── ecc/                            # Everything Claude Code (агенты, MCP-каталог)
 ├── graphify-out/                   # граф кода
@@ -71,7 +77,7 @@ cloudCode/
 ## Переносимость
 
 - Нет зависимости от глобального Node / Python / Claude / `~/.claude`.
-- `CLAUDE_CONFIG_DIR` → `claude-home`.
+- `CLAUDE_CONFIG_DIR` → `claude-home-lean` на hybrid/tight, иначе `claude-home`.
 - `CLINE_DIR` → `runtime\cline-home`.
 - После копирования на другой ПК `Start-CloudCode` сам чинит старые абсолютные пути (`.install-root`).
 - Если в `runtime\` нет Node, pip, LiteLLM или PostgreSQL, `Start-CloudCode` вызывает `Ensure-PortableRuntime.ps1` и кладёт их в эту же папку.

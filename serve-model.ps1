@@ -94,6 +94,10 @@ if ($Config.context -and [int]$Config.context -gt 0 -and [int]$Config.context -l
 if ($Config.claudeContext -and [int]$Config.claudeContext -gt 0 -and [int]$Config.claudeContext -lt [int]$Plan.ClaudeContext) {
     $Plan.ClaudeContext = [int]$Config.claudeContext
 }
+if (-not $Plan.ClaudeDeclaredContext -or [int]$Plan.ClaudeDeclaredContext -le [int]$Plan.Context) {
+    $Plan | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue ([int]$Plan.Context + 13000 - 2048) -Force
+    $Plan | Add-Member -NotePropertyName CompactAtTokens -NotePropertyValue ([int]$Plan.ClaudeDeclaredContext - 4096 - 13000) -Force
+}
 
 $Template = ''
 if ($Config.PSObject.Properties.Name -contains 'chatTemplate' -and [string]$Config.chatTemplate) {

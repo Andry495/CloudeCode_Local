@@ -15,7 +15,11 @@ $Config = Get-Content (Join-Path $Root 'model.json') -Raw | ConvertFrom-Json
 $PlanPath = Join-Path $Root 'runtime\model-profile.json'
 $Plan = $null
 if (Test-Path $PlanPath) { $Plan = Get-Content $PlanPath -Raw | ConvertFrom-Json }
-$ClaudeContext = if ($Plan -and $Plan.ClaudeContext) { [int]$Plan.ClaudeContext } else { 32768 }
+$serverCtx = if ($Plan -and $Plan.Context) { [int]$Plan.Context } else { 32768 }
+$ClaudeContext = $serverCtx + 13000 - 2048
+if ($Plan -and $Plan.PSObject.Properties.Name -contains 'ClaudeDeclaredContext' -and [int]$Plan.ClaudeDeclaredContext -gt $serverCtx) {
+    $ClaudeContext = [int]$Plan.ClaudeDeclaredContext
+}
 $SysPromptPath = Join-Path $Root 'workspace\agent-memory\lean-system-prompt.md'
 $McpLean = Join-Path $Root 'workspace\mcp-lean.json'
 $LeanSettings = Join-Path $Root 'claude-home-lean\settings.json'

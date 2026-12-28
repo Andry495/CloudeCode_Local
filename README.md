@@ -38,7 +38,8 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 |---|---|
 | [Быстрый старт](docs/quickstart.md) | Запуск и проверка портов |
 | [Архитектура](docs/architecture.md) | LiteLLM, бэкенды, порты |
-| [Шлюз LiteLLM](docs/gateway.md) | Вход агентов, конвертация, keepalive |
+| [Шлюз LiteLLM](docs/gateway.md) | Вход агентов, конвертация, keepalive, протокол окна |
+| [Окно и compact](docs/context.md) | llama 32k, declared Claude, autocompact, Cloud.ru/Sber |
 | [Cursor](docs/cursor.md) | Отдельная модель в Cursor и условие публичного адреса |
 | [Браузерный шлюз](docs/browser-gateway.md) | Страницы чатов как upstream LiteLLM |
 | [Запуск и скрипты](docs/launch.md) | Лаунчеры, `model.json`, env |
@@ -62,6 +63,7 @@ Claude всегда смотрит только на шлюз (`ANTHROPIC_BASE_U
 - Админка LiteLLM: `/ui`. База — portable PostgreSQL на `5433`. Ключи агентов выдаёт сам запуск: `cloudcode-claude` и `cloudcode-cline`.
 - Официальный API провайдера добавляется в LiteLLM. Пароль страницы чата в LiteLLM не кладётся.
 - Пока llama считает, ping каждые 5 с на модели и до 10 с на LiteLLM.
+- На 32k llama Claude получает declared 43720, compact около 26624. Cline видит окно сервера. На Cloud.ru/Sber окно агента берётся из `GET /v1/models`. Схема: [docs/context.md](docs/context.md).
 - Между перезапусками контекст держит `workspace/agent-memory/ledger.sqlite` (`bin\ledger.cmd status|search`). `PROGRESS.md` только выгрузка.
 - Graphify: `graphify query` до поиска по коду; после правок — `graphify update .`.
 - Свои приложения — в `workspace/`.

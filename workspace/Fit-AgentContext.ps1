@@ -141,25 +141,30 @@ function Get-AgentContextFit {
         $picked | Add-Member -NotePropertyName Forced -NotePropertyValue $true -Force
     }
 
-    # Claude window = server context (local). Usable = server - overhead.
-    # If overhead >= server, first message Context-limits — mark NeedsSlimmerServerBump.
+    # Cline sees the real llama window. Claude Code 2.1.x compact uses
+    # declaredWindow - min(maxOutput, 20000) - 13000, so the declared value
+    # must be inflated or compact fires near 16k and thrashes on a 32k server.
     $claudeCtx = $ServerContext
+    $declaredCtx = Get-ClaudeDeclaredContext -ServerContext $ServerContext
+    $compactAt = Get-ClaudeCompactThreshold -ServerContext $ServerContext
     $needsBump = $picked.Overhead -ge ($ServerContext - 2048)
 
     return [pscustomobject]@{
-        AgentMode           = $picked.Name
-        BareClaude          = [bool]$picked.BareClaude
-        SlimTools           = [bool]$picked.SlimTools
-        ToolList            = [string]$picked.ToolList
-        DisableSlash        = [bool]$picked.DisableSlash
-        OverheadTokens      = [int]$picked.Overhead
-        WorkingRoomTokens   = [int]$picked.WorkingRoom
-        ClaudeContext       = [int]$claudeCtx
-        ServerContext       = [int]$ServerContext
-        MinWorkingRoom      = [int]$MinWorkingRoom
-        Fits                = [bool]$picked.Fits
-        NeedsContextBump    = [bool]$needsBump
-        Candidates          = $rows
+        AgentMode             = $picked.Name
+        BareClaude            = [bool]$picked.BareClaude
+        SlimTools             = [bool]$picked.SlimTools
+        ToolList              = [string]$picked.ToolList
+        DisableSlash          = [bool]$picked.DisableSlash
+        OverheadTokens        = [int]$picked.Overhead
+        WorkingRoomTokens     = [int]$picked.WorkingRoom
+        ClaudeContext         = [int]$claudeCtx
+        ClaudeDeclaredContext = [int]$declaredCtx
+        CompactAtTokens       = [int]$compactAt
+        ServerContext         = [int]$ServerContext
+        MinWorkingRoom        = [int]$MinWorkingRoom
+        Fits                  = [bool]$picked.Fits
+        NeedsContextBump      = [bool]$needsBump
+        Candidates            = $rows
     }
 }
 
@@ -167,7 +172,7 @@ function Write-AgentContextFitReport {
     param($Fit, [string]$Path)
     $lines = @(
         "AgentContextFit AgentMode=$($Fit.AgentMode) Bare=$($Fit.BareClaude) SlimTools=$($Fit.SlimTools)",
-        "Server=$($Fit.ServerContext) Claude=$($Fit.ClaudeContext) Overhead~$($Fit.OverheadTokens) Room~$($Fit.WorkingRoomTokens) Fits=$($Fit.Fits)",
+        "Server=$($Fit.ServerContext) Claude=$($Fit.ClaudeContext) Declared=$($Fit.ClaudeDeclaredContext) Compact~$($Fit.CompactAtTokens) Overhead~$($Fit.OverheadTokens) Room~$($Fit.WorkingRoomTokens) Fits=$($Fit.Fits)",
         "Tools=$($Fit.ToolList)"
     )
     foreach ($r in $Fit.Candidates) {

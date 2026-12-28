@@ -62,7 +62,8 @@ function Write-ClineProviderConfig {
     if (Test-Path $planPath) {
         try {
             $plan = Get-Content $planPath -Raw | ConvertFrom-Json
-            if ($plan.ClaudeContext) { $ClaudeContext = [int]$plan.ClaudeContext }
+            if ($plan.Context) { $ClaudeContext = [int]$plan.Context }
+            elseif ($plan.ClaudeContext) { $ClaudeContext = [int]$plan.ClaudeContext }
         } catch {}
     }
     $gatewayHost = [string]$route.GatewayHost

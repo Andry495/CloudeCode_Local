@@ -67,21 +67,27 @@ LiteLLM — единственный вход Claude, Cline и других аг
 
 Агент:
 
-- `workspace/agent-memory/litellm-window.js` читает `GET /v1/models`, берёт `max_input_tokens` и пишет lean settings и Cline `contextWindow`.
+- `workspace/agent-memory/litellm-window.js` читает `GET /v1/models`, берёт `max_input_tokens` и пишет lean settings. Local declared = server + 13000 − 2048 (43720 при 32768). Cline на local лаунчер оставляет на окне сервера; на Cloud.ru/Sber окно Cline поднимается вместе с протоколом.
 - Хуки `SessionStart` и `UserPromptSubmit` (`workspace/agent-memory/window-protocol-hook.js`, список в `lean-hooks.json`) делают то же на старте и на каждом промпте. Если env агента разошёлся с протоколом, хук перезапускает агента.
 - `workspace/Sync-AgentWindow.ps1` пишет `runtime/agent-window.json`. `workspace/Watch-AgentWindow.ps1` из лаунчера смотрит block/unblock в админке и перезапускает агента, если объявленное окно сменилось. Ручной прогон: `bin\sync-agent-window.cmd`.
 - `runtime/cloud-route.json` пишется, когда primary — Cloud.ru.
 
 На хосте агент читает окно с локального LiteLLM. На клиенте тот же `GET /v1/models` идёт на `gatewayHost` из `route.json`.
 
-Что режет callback:
+На local реальный потолок задаёт llama `-c`. На hybrid/tight это 32768. Claude для compact получает declared 43720. Подробная схема: [context.md](context.md).
+
+Callback `cloudcode_hooks.py` на каждом запросе:
 
 - Tool results: 120 строк / 6000 символов.
 - Повторный Read того же файла в истории схлопывается до последнего результата.
+- Оценка промпта консервативная: ASCII плотнее чем 4 символа на токен, не-ASCII почти по символу. Считаются system, messages и tools.
+- Если оценка плюс ответ не влезают в окно модели, которая обслуживает запрос, снимаются старые tool results и старые сообщения. На local это 32768, на Sber до 128000, на Cloud.ru потолок агента 131072.
+- Если после сжатия промпт всё ещё больше этого окна, шлюз отвечает `Prompt is too long` и upstream этот запрос не получает.
 - `max_tokens` не выше 4096 и не выше остатка окна.
-- Если история всё ещё больше окна, старые tool results снимаются.
-- Заниженный `input_tokens` от llama переписывается оценкой промпта, чтобы Claude видел реальное заполнение и делал compact вовремя.
+- `input_tokens` для Claude = максимум из ответа модели и оценки шлюза. Иначе Claude видит заниженное заполнение и не делает compact вовремя.
 - Хуки Claude дополнительно запрещают повтор того же `path+offset+limit` и больше 8 Read за ход. После autocompact агент продолжает с summary.
+
+`CLOUDCODE_SERVER_CONTEXT` шлюз берёт из `runtime/model-profile.json` при старте `serve-gateway.ps1`. После правки хука процесс LiteLLM нужно перезапустить.
 
 ## Auto mode
 

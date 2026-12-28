@@ -22,17 +22,21 @@ Alias для клиентов пишется в `model.json` после выбо
 
 | Сценарий | Поведение |
 |---|---|
-| **Hybrid** 6–16 ГБ VRAM (3060 Ti 8 ГБ, …), RAM ≥24 ГБ | Кэш экспертов ≈ база×1.25 (потолок VRAM−4.8 ГБ, ~3.2 ГБ на 8 ГБ); сервер 32768; Claude 24576; CpuShare 0.25; fit-target 1536; Slim ECC. Не жать кэш до VRAM−2 ГБ — Vulkan OOM |
-| RAM &lt;24 ГБ и не FullGpu (**Tight**) | Сервер 32768; Claude 20480; меньший cache-ram |
+| **Hybrid** 6–16 ГБ VRAM (3060 Ti 8 ГБ, …), RAM ≥24 ГБ | Кэш экспертов ≈ база×1.25 (потолок VRAM−4.8 ГБ, ~3.2 ГБ на 8 ГБ); сервер 32768; Claude declared 43720, compact ~26624; CpuShare 0.25; fit-target 1536; Slim ECC. Не жать кэш до VRAM−2 ГБ — Vulkan OOM |
+| RAM &lt;24 ГБ и не FullGpu (**Tight**) | Сервер 32768; Claude declared 43720, compact ~26624; меньший cache-ram |
 | Карта ≥ ~20 ГБ VRAM (MI50, V100, 3090…) | **FullGpu** — файл целиком на GPU |
 | MI50 рядом с 1060 | Vulkan; выбирается карта ≥20 ГБ |
 | GTX 1060 + CUDA-сборка | Часто → Vulkan + явный device |
 
-План: `runtime\model-profile.json` (пишет `serve-model.ps1`). Threads ≈ число логических CPU − 1 (из плана, не только `model.json`).
+План: `runtime\model-profile.json` (пишет `serve-model.ps1`, затем уточняет `Start-CloudCode.ps1` по live `n_ctx`). Поля окон: `Context` — llama, `ClaudeDeclaredContext` — то, что видит Claude Code. Разбор: [context.md](context.md).
 
-На 16 ГБ RAM холодные эксперты с диска — нужен файл подкачки.
+На idea2 около 16 ГБ RAM, поэтому профиль **Tight** вместе с hybrid GPU. Сервер всё равно 32768, declared Claude 43720.
 
-На 16 ГБ холодные эксперты читаются с диска — нужен файл подкачки Windows.
+Клиентский ноутбук может иметь свой локальный `model.json` от меньшей модели. Окно агента на клиенте берётся с хоста, не из этого файла.
+
+Threads ≈ число логических CPU − 1 (из плана, не только `model.json`).
+
+На 16 ГБ RAM холодные эксперты читаются с диска — нужен файл подкачки Windows.
 
 ## Запуск llama
 

@@ -181,7 +181,10 @@ $env:ANTHROPIC_BASE_URL = "http://${GatewayHost}:$($Config.port)"
 $env:ANTHROPIC_AUTH_TOKEN = $Config.apiKey
 $env:ANTHROPIC_API_KEY = ''
 $env:ANTHROPIC_MODEL = $Config.alias
-$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($Plan.ClaudeContext)"
+$declaredNow = 0
+if ($Plan.PSObject.Properties.Name -contains 'ClaudeDeclaredContext') { $declaredNow = [int]$Plan.ClaudeDeclaredContext }
+if ($declaredNow -le [int]$Plan.Context) { $declaredNow = [int]$Plan.Context + 13000 - 2048 }
+$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$declaredNow"
 $env:CLAUDE_CODE_MAX_OUTPUT_TOKENS = '4096'
 $env:BASH_MAX_OUTPUT_LENGTH = '6000'
 $env:CLOUDCODE_SERVER_CONTEXT = "$($Plan.Context)"
@@ -364,6 +367,7 @@ $ClineAgentKey = [string]$agentKeys.cline
     }
 }
 $env:ANTHROPIC_AUTH_TOKEN = $ClaudeAgentKey
+$gatewayUrl = "http://${GatewayHost}:$($Config.port)"
 foreach ($settingsPath in @(
     (Join-Path $Root 'claude-home\settings.json'),
     (Join-Path $Root 'claude-home\settings.local.json'),
@@ -373,7 +377,9 @@ foreach ($settingsPath in @(
     if (-not (Test-Path $settingsPath)) { continue }
     $settingsText = [System.IO.File]::ReadAllText($settingsPath)
     $updatedSettings = [regex]::Replace($settingsText, '"ANTHROPIC_AUTH_TOKEN"\s*:\s*"[^"]*"', ('"ANTHROPIC_AUTH_TOKEN": "' + $ClaudeAgentKey + '"'))
-    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_BASE_URL"\s*:\s*"[^"]*"', ('"ANTHROPIC_BASE_URL": "http://' + $GatewayHost + ':' + $Config.port + '"'))
+    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_BASE_URL"\s*:\s*"[^"]*"', ('"ANTHROPIC_BASE_URL": "' + $gatewayUrl + '"'))
+    $updatedSettings = [regex]::Replace($updatedSettings, '"ANTHROPIC_MODEL"\s*:\s*"[^"]*"', ('"ANTHROPIC_MODEL": "' + $Config.alias + '"'))
+    $updatedSettings = [regex]::Replace($updatedSettings, '"CLAUDE_CODE_MAX_CONTEXT_TOKENS"\s*:\s*"?[0-9]+"?', ('"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "' + $declaredNow + '"'))
     if ($updatedSettings -ne $settingsText) {
         [System.IO.File]::WriteAllText($settingsPath, $updatedSettings, [System.Text.UTF8Encoding]::new($false))
     }
@@ -443,15 +449,18 @@ $savedPlan = Read-ModelLaunchPlan -Path (Join-Path $Root 'runtime\model-profile.
 if ($savedPlan) {
     $Plan = $savedPlan
 }
-$liveCtx = Get-LiveLlamaContext -Port $ModelPort
+$llamaHost = if ($ClientOnly) { $GatewayHost } else { '127.0.0.1' }
+$liveCtx = Get-LiveLlamaContext -Port $ModelPort -LlamaHost $llamaHost -ApiKey ([string]$Config.apiKey)
 if ($liveCtx -gt 0) {
     $Plan.Context = $liveCtx
-    if ([int]$Plan.ClaudeContext -gt $liveCtx -and -not (Test-Path (Join-Path $Root 'runtime\cloud-route.json'))) { $Plan.ClaudeContext = $liveCtx }
 }
-# Re-fit agent mode against the real llama -c (Cline already used model-profile; Claude must match).
+# Re-fit agent mode against the real llama -c. Cline keeps the server window;
+# Claude Code gets the inflated declared window so autocompact fires under llama -c.
 . (Join-Path $Root 'workspace\Fit-AgentContext.ps1')
 $fitNow = Get-AgentContextFit -Root $Root -ServerContext ([int]$Plan.Context) -LeanHome ([bool]($Plan.LeanHome -or $Plan.Hybrid -or $Plan.Tight))
 $Plan.ClaudeContext = [int]$fitNow.ClaudeContext
+$Plan | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue ([int]$fitNow.ClaudeDeclaredContext) -Force
+$Plan | Add-Member -NotePropertyName CompactAtTokens -NotePropertyValue ([int]$fitNow.CompactAtTokens) -Force
 # Cloud.ru primary (1M): keep agents off llama 32k or they autocompact-thrash every turn.
 $cloudRouteFile = Join-Path $Root 'runtime\cloud-route.json'
 if (Test-Path $cloudRouteFile) {
@@ -459,10 +468,22 @@ if (Test-Path $cloudRouteFile) {
         $cr = Get-Content $cloudRouteFile -Raw | ConvertFrom-Json
         $want = 0
         if ($cr.agentContext) { $want = [int]$cr.agentContext }
-        if ($want -gt [int]$Plan.ClaudeContext -and [string]$cr.routeTarget -match 'gigachat-4|cloud') {
+        if ($want -gt [int]$Plan.ClaudeDeclaredContext -and [string]$cr.routeTarget -match 'gigachat-4|cloud') {
             $Plan.ClaudeContext = $want
             $Plan | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue $want -Force
             Write-Host "Cloud primary ($($cr.routeTarget)): agent context $want (llama server stays $($Plan.Context))."
+        }
+    } catch {}
+}
+# Protocol window after Fit: local declared stays 43720 on llama 32k;
+# Cloud.ru / Sber keep the larger agent window from GET /v1/models.
+if (Test-Path $awFile) {
+    try {
+        $aw = Get-Content $awFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($aw.agentContext -and [int]$aw.agentContext -gt [int]$Plan.ClaudeDeclaredContext) {
+            $Plan.ClaudeContext = [int]$aw.agentContext
+            $Plan | Add-Member -NotePropertyName ClaudeDeclaredContext -NotePropertyValue ([int]$aw.agentContext) -Force
+            Write-Host "Declared window from protocol after Fit: $($aw.agentContext) (fit $($aw.fitWindow) route $($aw.routeTarget))"
         }
     } catch {}
 }
@@ -479,26 +500,41 @@ $useLeanHome = $Plan.LeanHome -or $Plan.Hybrid -or $Plan.Tight -or $Plan.SlimEcc
 if ($useLeanHome -and (Test-Path (Join-Path $Root 'claude-home-lean\settings.json'))) {
     $env:CLAUDE_CONFIG_DIR = Join-Path $Root 'claude-home-lean'
 } 
-$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($Plan.ClaudeContext)"
+$declaredNow = [int]$Plan.ClaudeDeclaredContext
+if ($declaredNow -le [int]$Plan.Context) { $declaredNow = [int]$Plan.Context + 13000 - 2048 }
+$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$declaredNow"
 if ($Plan.SlimEccStart) {
     # ECC SessionStart иначе заливает десятки правил и раздувает контекст сразу после compact.
     $env:ECC_SESSION_START_CONTEXT = 'off'
     $env:ECC_SESSION_START_MAX_CHARS = '1500'
     $env:ECC_MAX_INJECTED_INSTINCTS = '0'
 }
-# Claude window aligned to llama -c; agent mode auto-fitted (see runtime\agent-context-fit.txt).
-$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($Plan.ClaudeContext)"
+# Claude declared window is inflated so compact lands under llama -c.
+$env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$declaredNow"
 $env:CLAUDE_CODE_MAX_OUTPUT_TOKENS = '4096'
 $env:BASH_MAX_OUTPUT_LENGTH = '6000'
 $env:CLOUDCODE_SERVER_CONTEXT = "$($Plan.Context)"
 $env:CLOUDCODE_MAX_OUTPUT_TOKENS = '4096'
+foreach ($settingsPath in @(
+    (Join-Path $Root 'claude-home\settings.json'),
+    (Join-Path $Root 'claude-home\settings.local.json'),
+    (Join-Path $Root 'claude-home-lean\settings.json'),
+    (Join-Path $Root 'claude-home-lean\settings.local.json')
+)) {
+    if (-not (Test-Path $settingsPath)) { continue }
+    $settingsText = [System.IO.File]::ReadAllText($settingsPath)
+    $updatedSettings = [regex]::Replace($settingsText, '"CLAUDE_CODE_MAX_CONTEXT_TOKENS"\s*:\s*"?[0-9]+"?', ('"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "' + $declaredNow + '"'))
+    if ($updatedSettings -ne $settingsText) {
+        [System.IO.File]::WriteAllText($settingsPath, $updatedSettings, [System.Text.UTF8Encoding]::new($false))
+    }
+}
 if ($Plan.VramMiB -gt 0) {
     if ($Plan.FullGpu) {
-        Write-Host "Карта $($Plan.VramMiB) МиБ держит модель целиком. Окно Claude $($Plan.ClaudeContext)."
+        Write-Host "Карта $($Plan.VramMiB) МиБ держит модель целиком. Сервер $($Plan.Context), Claude declared $declaredNow, compact ~$($Plan.CompactAtTokens)."
     } elseif ($Plan.Hybrid) {
-        Write-Host "Hybrid: карта $($Plan.VramMiB) МиБ, кэш экспертов $($Plan.MoeCacheMiB) МиБ, окно Claude $($Plan.ClaudeContext), сервер $($Plan.Context)."
+        Write-Host "Hybrid: карта $($Plan.VramMiB) МиБ, кэш экспертов $($Plan.MoeCacheMiB) МиБ, сервер $($Plan.Context), Claude declared $declaredNow, compact ~$($Plan.CompactAtTokens)."
     } else {
-        Write-Host "Карта $($Plan.VramMiB) МиБ. Кэш экспертов $($Plan.MoeCacheMiB) МиБ. Окно Claude $($Plan.ClaudeContext)."
+        Write-Host "Карта $($Plan.VramMiB) МиБ. Кэш экспертов $($Plan.MoeCacheMiB) МиБ. Сервер $($Plan.Context), Claude declared $declaredNow, compact ~$($Plan.CompactAtTokens)."
     }
 }
 if ($Plan.PSObject.Properties.Name -contains 'AgentMode' -and $Plan.AgentMode) {
@@ -513,7 +549,7 @@ $overlayEnv = @{
     ANTHROPIC_AUTH_TOKEN = $ClaudeAgentKey
     ANTHROPIC_API_KEY = ''
     ANTHROPIC_MODEL = $Config.alias
-    CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($Plan.ClaudeContext)"
+    CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$declaredNow"
     CLAUDE_CODE_ATTRIBUTION_HEADER = '0'
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
     API_FORCE_IDLE_TIMEOUT = '0'
@@ -581,7 +617,7 @@ try {
             openAiApiKey = $ClineAgentKey
             openAiModelId = $Config.alias
             openAiModelInfo = @{
-                contextWindow = [int]$Plan.ClaudeContext
+                contextWindow = $(if ([int]$Plan.ClaudeDeclaredContext -gt ([int]$Plan.Context + 13000)) { [int]$Plan.ClaudeDeclaredContext } else { [int]$Plan.Context })
                 supportsImages = $false
                 supportsPromptCache = $false
             }
@@ -605,7 +641,8 @@ try {
         Write-Host "OpenAI Base URL: http://${GatewayHost}:$($Config.port)/v1"
         Write-Host "Model ID:         $($Config.alias)"
         Write-Host "CLINE_DIR:        $clineHome"
-        Write-Host "Context window:   $($Plan.ClaudeContext)"
+        $clineCtxNow = if ([int]$Plan.ClaudeDeclaredContext -gt ([int]$Plan.Context + 13000)) { [int]$Plan.ClaudeDeclaredContext } else { [int]$Plan.Context }
+        Write-Host "Context window:   $clineCtxNow"
         if ($sysPromptText) {
             Write-Host 'Cline: -s lean-system-prompt (общий стартовый промпт с Claude)'
         }

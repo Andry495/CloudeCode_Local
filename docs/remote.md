@@ -32,10 +32,12 @@
 Клиентский `Start-CloudCode.ps1`:
 
 1. Не вызывает `Ensure-PortableRuntime`, `Select-LocalModel`, модель и шлюз.
-2. Берёт alias из `model.json` хоста.
-3. Прописывает Claude `ANTHROPIC_BASE_URL=http://<gatewayHost>:<port>`.
-4. Читает живое окно с хостового LiteLLM: `GET /v1/models` → `max_input_tokens`.
+2. Берёт alias и ключ из `model.json` хоста, план из remote `runtime\model-profile.json` и live `n_ctx` с `http://<gatewayHost>:8081`. llama `/props` без ключа отвечает 401, лаунчер передаёт `apiKey` хоста.
+3. Прописывает Claude `ANTHROPIC_BASE_URL=http://<gatewayHost>:<port>` и declared-окно 43720 при сервере 32768. Локальный `model.json` ноутбука на окно хоста не влияет.
+4. Читает живое окно с хостового LiteLLM: `GET /v1/models` → `max_input_tokens`. На local это 32768, declared агента 43720. На Cloud.ru/Sber протокол поднимает окно агента.
 5. Стартует только агента. Watcher окна на клиенте не поднимает локальный шлюз.
+
+Окна, compact и шлюз: [context.md](context.md).
 
 Cline на клиенте тоже смотрит на `http://<gatewayHost>:<port>/v1`.
 

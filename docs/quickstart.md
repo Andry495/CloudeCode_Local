@@ -10,7 +10,7 @@ Cursor / Grok: откройте эту папку как workspace — те же
 
 Claude и Cline после запуска смотрят только на LiteLLM. На одном ПК это `http://127.0.0.1:8080`. Если рядом лежит `route.json` с чужим `gatewayHost`, на этом компьютере стартует только агент: `Start-CloudCode.bat` или `Start-Cline.bat`. Модель и LiteLLM в этом случае уже работают на указанном ПК, там их поднимают ярлыками `Start-ModelHost.bat` и `Start-LiteLLMHost.bat`. На хосте `route.json` не кладут. Модель переключают в админке `/ui`. `Start-CloudCode-Web` в эту проверку не входит: он относится к прежнему мосту чатов.
 
-Подробно про хост idea2, клиент и сетевые адреса: [remote.md](remote.md).
+Подробно про хост idea2, клиент и сетевые адреса: [remote.md](remote.md). Окно llama 32768, declared Claude 43720, autocompact и окна Cloud.ru/Sber: [context.md](context.md).
 
 ## Проверка, что всё живо
 

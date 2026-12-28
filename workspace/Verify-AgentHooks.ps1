@@ -155,7 +155,11 @@ if (-not (Test-Path $claudeExe)) {
         $env:ANTHROPIC_BASE_URL = "http://127.0.0.1:$($Config.port)"
         $env:ANTHROPIC_API_KEY = $Config.apiKey
         $env:ANTHROPIC_AUTH_TOKEN = $Config.apiKey
-        $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$($Plan.ClaudeContext)"
+        $declaredCtx = [int]$Plan.Context + 13000 - 2048
+        if ($Plan.PSObject.Properties.Name -contains 'ClaudeDeclaredContext' -and [int]$Plan.ClaudeDeclaredContext -gt [int]$Plan.Context) {
+            $declaredCtx = [int]$Plan.ClaudeDeclaredContext
+        }
+        $env:CLAUDE_CODE_MAX_CONTEXT_TOKENS = "$declaredCtx"
         $env:ENABLE_CLAUDEAI_MCP_SERVERS = 'false'
         $env:ECC_HOOKS_ENABLED = 'false'
         $env:GATEGUARD_DISABLED = '1'
@@ -197,7 +201,7 @@ $userPrompt
             ConfigDir = $env:CLAUDE_CONFIG_DIR
             BaseUrl = $env:ANTHROPIC_BASE_URL
             Key = $Config.apiKey
-            Ctx = "$($Plan.ClaudeContext)"
+            Ctx = "$declaredCtx"
         }
         if (-not (Wait-Job $job -Timeout $TimeoutSec)) {
             Stop-Job $job -ErrorAction SilentlyContinue
